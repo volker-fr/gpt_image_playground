@@ -14,6 +14,7 @@ import {
   SETTING_DANGER_CARD_CLASS,
 } from './settingFields'
 import StorageInfoSection from './StorageInfoSection'
+import { t } from '../../lib/i18n'
 
 export const DEFAULT_DATA_OPTIONS = {
   exportConfig: true,
@@ -45,9 +46,13 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
 
   const importConfig = !presetConfigOnly && options.importConfig
 
+  const splitBackupDestination = draft.saveLocationMode === 'default'
+    ? t('全部分卷保存到默认保存地址', 'All parts are saved to the default location.')
+    : t('导出时选择一个文件夹保存全部分卷', 'Choose one folder for all parts when exporting.')
+
   const handleExport = async () => {
     if (options.exportTasks && hasRunningOperations) {
-      showToast('有任务正在进行，完成或停止后再导出', 'error')
+      showToast(t('有任务正在进行，完成或停止后再导出', 'Finish or stop running tasks before exporting'), 'error')
       return
     }
     await exportData({ exportConfig: options.exportConfig, exportTasks: options.exportTasks })
@@ -57,7 +62,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
     const files = Array.from(e.target.files ?? [])
     if (files.length) {
       if (options.importTasks && hasRunningOperations) {
-        showToast('有任务正在进行，完成或停止后再导入', 'error')
+        showToast(t('有任务正在进行，完成或停止后再导入', 'Finish or stop running tasks before importing'), 'error')
         e.target.value = ''
         return
       }
@@ -81,11 +86,11 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
         <div className="text-sm leading-relaxed text-fg-muted">
           {isTauri
             ? syncEnabled
-              ? '所有的配置、任务和生成的图片默认保存在本机的数据目录中；执行云同步时，所选数据也会同步到您配置的存储服务。'
-              : '所有的配置、任务和生成的图片均仅保存在本机的数据目录中（除非您使用的服务商存储了它们）。如果您需要更换安装位置或使用其他设备，请先导出备份。'
+              ? t('所有的配置、任务和生成的图片默认保存在本机的数据目录中；执行云同步时，所选数据也会同步到您配置的存储服务。', 'Configurations, tasks, and generated images are stored locally in the data folder. Cloud sync copies selected data to your configured storage.')
+              : t('所有的配置、任务和生成的图片均仅保存在本机的数据目录中（除非您使用的服务商存储了它们）。如果您需要更换安装位置或使用其他设备，请先导出备份。', 'Configurations, tasks, and generated images are stored in your local data folder. Your provider may also keep a copy. Export a backup before moving the installation or switching devices.')
             : syncEnabled
-              ? '所有的配置、任务和生成的图片默认保存在您的浏览器本地；执行云同步时，所选数据也会同步到您配置的存储服务。'
-              : '所有的配置、任务和生成的图片均仅保存在您的浏览器本地（除非您使用的服务商存储了它们）。如果您需要清理浏览器站点数据、重置浏览器或使用其他设备，请先导出备份。'}
+              ? t('所有的配置、任务和生成的图片默认保存在您的浏览器本地；执行云同步时，所选数据也会同步到您配置的存储服务。', 'Configurations, tasks, and generated images are stored in this browser. Cloud sync copies selected data to your configured storage.')
+              : t('所有的配置、任务和生成的图片均仅保存在您的浏览器本地（除非您使用的服务商存储了它们）。如果您需要清理浏览器站点数据、重置浏览器或使用其他设备，请先导出备份。', 'Configurations, tasks, and generated images are stored in this browser. Your provider may also keep a copy. Export a backup before clearing site data, resetting the browser, or switching devices.')}
         </div>
       </div>
 
@@ -94,19 +99,19 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
       <div className={`${SETTING_CARD_CLASS} space-y-4`}>
         <div className="flex items-center gap-2 mb-1">
           <ExportIcon className="w-4 h-4 text-fg-body" />
-          <h4 className="text-sm font-bold text-fg">导出数据</h4>
+          <h4 className="text-sm font-bold text-fg">{t('导出数据', 'Export data')}</h4>
         </div>
-        <p className="text-xs leading-relaxed text-fg-muted">{isTauri ? `受文件大小限制，过大的备份将自动分卷，${draft.saveLocationMode === 'default' ? '全部分卷保存到默认保存地址' : '导出时选择一个文件夹保存全部分卷'}` : '受浏览器文件大小限制，过大的备份将自动分卷导出，请允许浏览器下载多个文件'}</p>
+        <p className="text-xs leading-relaxed text-fg-muted">{isTauri ? t(`受文件大小限制，过大的备份将自动分卷，${splitBackupDestination}`, `Large backups are split into parts due to file size limits. ${splitBackupDestination}`) : t('受浏览器文件大小限制，过大的备份将自动分卷导出，请允许浏览器下载多个文件', 'The browser’s file size limits can split large backups into parts. Allow multiple downloads to save them all.')}</p>
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           <Checkbox
             checked={options.exportConfig}
             onChange={(checked) => onOptionsChange({ ...options, exportConfig: checked })}
-            label="包含配置"
+            label={t('包含配置', 'Include configurations')}
           />
           <Checkbox
             checked={options.exportTasks}
             onChange={(checked) => onOptionsChange({ ...options, exportTasks: checked })}
-            label="包含任务和图片"
+            label={t('包含任务和图片', 'Include tasks and images')}
           />
         </div>
         <button
@@ -117,10 +122,10 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
           {isExportingData ? (
             <>
               <SpinnerIcon className="w-4 h-4 animate-spin" />
-              导出中...
+              {t('导出中...', 'Exporting…')}
             </>
           ) : (
-            '导出所选数据'
+            t('导出所选数据', 'Export selected data')
           )}
         </button>
       </div>
@@ -128,19 +133,19 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
       <div className={`${SETTING_CARD_CLASS} space-y-4`}>
         <div className="flex items-center gap-2 mb-1">
           <ImportIcon className="w-4 h-4 text-fg-body" />
-          <h4 className="text-sm font-bold text-fg">导入数据</h4>
+          <h4 className="text-sm font-bold text-fg">{t('导入数据', 'Import data')}</h4>
         </div>
-        <p className="text-xs leading-relaxed text-fg-muted">支持一次导入多个普通备份；分卷备份请一次性选中同一批次的全部分卷</p>
+        <p className="text-xs leading-relaxed text-fg-muted">{t('支持一次导入多个普通备份；分卷备份请一次性选中同一批次的全部分卷', 'You can import multiple standard backups at once. For a split backup, select all parts from the same backup together.')}</p>
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           {!presetConfigOnly && <Checkbox
             checked={options.importConfig}
             onChange={(checked) => onOptionsChange({ ...options, importConfig: checked })}
-            label="包含配置"
+            label={t('包含配置', 'Include configurations')}
           />}
           <Checkbox
             checked={options.importTasks}
             onChange={(checked) => onOptionsChange({ ...options, importTasks: checked })}
-            label="包含任务和图片"
+            label={t('包含任务和图片', 'Include tasks and images')}
           />
         </div>
         <button
@@ -151,10 +156,10 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
           {isImportingData ? (
             <>
               <SpinnerIcon className="w-4 h-4 animate-spin" />
-              导入中...
+              {t('导入中...', 'Importing…')}
             </>
           ) : (
-            '从 ZIP 导入所选数据'
+            t('从 ZIP 导入所选数据', 'Import selected data from ZIP')
           )}
         </button>
         <input
@@ -170,36 +175,36 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
       <div className={`${SETTING_DANGER_CARD_CLASS} space-y-4`}>
         <div className="flex items-center gap-2 mb-1">
           <TrashIcon className="w-4 h-4 text-tone-red" />
-          <h4 className="text-sm font-bold text-tone-red">清除数据</h4>
+          <h4 className="text-sm font-bold text-tone-red">{t('清除数据', 'Clear data')}</h4>
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           <Checkbox
             checked={options.clearConfig}
             onChange={(checked) => onOptionsChange({ ...options, clearConfig: checked })}
-            label="包含配置"
+            label={t('包含配置', 'Include configurations')}
             tone="danger"
           />
           <Checkbox
             checked={options.clearTasks}
             onChange={(checked) => onOptionsChange({ ...options, clearTasks: checked })}
-            label="包含任务和图片"
+            label={t('包含任务和图片', 'Include tasks and images')}
             tone="danger"
           />
         </div>
         <button
           onClick={() =>
             setConfirmDialog({
-              title: '清空所选数据',
+              title: t('清空所选数据', 'Clear selected data'),
               message: syncEnabled
-                ? '确定要清空本机所选的数据吗？此操作不可恢复，不会影响已同步到云端的数据。'
-                : '确定要清空所选的数据吗？此操作不可恢复。',
+                ? t('确定要清空本机所选的数据吗？此操作不可恢复，不会影响已同步到云端的数据。', 'Permanently clear the selected local data? Synced copies in cloud storage will remain.')
+                : t('确定要清空所选的数据吗？此操作不可恢复。', 'Permanently clear the selected data?'),
               action: () => handleClearAllData(),
             })
           }
           disabled={(!options.clearConfig && !options.clearTasks) || isDataBusy}
           className={SETTING_BLOCK_DANGER_BUTTON_CLASS}
         >
-          清空所选数据
+          {t('清空所选数据', 'Clear selected data')}
         </button>
       </div>
     </div>

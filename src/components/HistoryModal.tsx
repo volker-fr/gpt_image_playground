@@ -4,6 +4,7 @@ import type { AgentConversation } from '../types'
 import { useAgentConversationActions } from '../hooks/useAgentConversationActions'
 import { CheckIcon, CloseIcon, EditIcon, TrashIcon } from './icons'
 import { TooltipButton } from './TooltipButton'
+import { t } from '../lib/i18n'
 
 function formatTime(value: number) {
   const date = new Date(value)
@@ -13,17 +14,17 @@ function formatTime(value: number) {
   const dayOfWeek = now.getDay() || 7
   const startOfWeek = startOfToday - (dayOfWeek - 1) * 24 * 60 * 60 * 1000
   const time = date.getTime()
-  if (time >= startOfToday) return '今天'
-  if (time >= startOfYesterday) return '昨天'
-  if (time >= startOfWeek) return '本周'
-  return '更早'
+  if (time >= startOfToday) return t('今天', 'Today')
+  if (time >= startOfYesterday) return t('昨天', 'Yesterday')
+  if (time >= startOfWeek) return t('本周', 'This week')
+  return t('更早', 'Earlier')
 }
 
 function formatDetailTime(value: number) {
   const date = new Date(value)
   const now = new Date()
   const sameYear = date.getFullYear() === now.getFullYear()
-  const formatter = new Intl.DateTimeFormat('zh-CN', {
+  const formatter = new Intl.DateTimeFormat(t('zh-CN', 'en'), {
     ...(sameYear ? {} : { year: 'numeric' }),
     month: '2-digit',
     day: '2-digit',
@@ -31,7 +32,8 @@ function formatDetailTime(value: number) {
     minute: '2-digit',
     hour12: false,
   })
-  return formatter.format(date).replace(/\//g, '-')
+  const formatted = formatter.format(date)
+  return t(formatted.replace(/\//g, '-'), formatted)
 }
 
 type HistoryModalProps = {
@@ -107,18 +109,18 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
       <div className="flex items-center justify-between p-3 border-b border-line shrink-0">
         <input
           type="text"
-          placeholder="搜索聊天..."
+          placeholder={t('搜索聊天...', 'Search chats…')}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="flex-1 bg-transparent border-none outline-none text-sm px-2 text-fg placeholder-gray-400"
         />
-        <TooltipButton tooltip="关闭" onClick={onClose} className="p-1 hover:bg-fill rounded-lg text-fg-muted transition-colors">
+        <TooltipButton tooltip={t('关闭', 'Close')} onClick={onClose} className="p-1 hover:bg-fill rounded-lg text-fg-muted transition-colors">
           <CloseIcon className="w-4 h-4" />
         </TooltipButton>
       </div>
       <div className="flex-1 overflow-y-auto p-2 space-y-1 overscroll-contain">
         {filteredConversations.length === 0 && (
-          <div className="px-3 py-8 text-center text-sm text-fg-muted">没有找到匹配的聊天</div>
+          <div className="px-3 py-8 text-center text-sm text-fg-muted">{t('没有找到匹配的聊天', 'No matching chats')}</div>
         )}
 
         {Object.entries(groups).map(([label, items]) => (
@@ -159,7 +161,7 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
                 <div className={`flex shrink-0 items-center justify-end gap-1 overflow-hidden transition-all duration-150 ${editingId === c.id ? 'w-7 opacity-100' : 'w-0 opacity-0 group-hover:w-16 group-hover:opacity-100 group-focus-within:w-16 group-focus-within:opacity-100'}`}>
                   {editingId === c.id ? (
                     <TooltipButton
-                      tooltip="确认"
+                      tooltip={t('确认', 'Confirm')}
                       onClick={(e) => e.stopPropagation()}
                       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); confirmRename() }}
                       className="p-1.5 hover:bg-fill-hover rounded-md text-tone-green hover:text-tone-green-strong transition-colors"
@@ -169,7 +171,7 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
                   ) : (
                     <>
                       <TooltipButton
-                        tooltip="重命名"
+                        tooltip={t('重命名', 'Rename')}
                         onClick={(e) => startRename(e, c.id, c.title)}
                         className="p-1.5 hover:bg-fill-hover rounded-md text-fg-faint hover:text-fg-body disabled:text-fg-disabled disabled:hover:text-fg-disabled disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
                         disabled={Boolean(agentGeneratingTitleIds[c.id])}
@@ -177,7 +179,7 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
                         <EditIcon className="w-3.5 h-3.5" />
                       </TooltipButton>
                       <TooltipButton
-                        tooltip="删除"
+                        tooltip={t('删除', 'Delete')}
                         onClick={(e) => {
                           e.stopPropagation()
                           requestDelete(c.id)

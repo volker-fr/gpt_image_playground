@@ -25,6 +25,7 @@ import {
   persistTaskStreamPartialImage, deleteUnreferencedImageIds,
 } from '../store/helpers'
 import { taskExecutions, taskRequestControllers, getTaskQueueCallbacks, stopTaskRequest, pauseTaskForRecovery } from './asyncRecovery'
+import { t, translateMessage } from '../lib/i18n'
 
 const syncTaskWatchdogTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -77,10 +78,10 @@ function createMissingReusedProfileDialog(
   onConfirm: () => void,
 ) {
   return {
-    title: '找不到 API 配置',
-    message: `找不到复用任务所使用的 API 配置「${reusedProfileName || '未知配置'}」，要使用当前的 API 配置「${currentProfileName}」提交任务吗？`,
-    confirmText: '使用当前配置提交',
-    cancelText: '放弃提交',
+    title: t('找不到 API 配置', 'API configuration unavailable'),
+    message: t('找不到复用任务所使用的 API 配置「{0}」，要使用当前的 API 配置「{1}」提交任务吗？', 'The reused task’s API configuration “{0}” is missing. Submit using the current configuration “{1}”?', reusedProfileName || t('未知配置', 'Unknown configuration'), currentProfileName),
+    confirmText: t('使用当前配置提交', 'Submit with current configuration'),
+    cancelText: t('放弃提交', 'Cancel submission'),
     action: onConfirm,
   }
 }
@@ -131,7 +132,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
   const customProvider = getCustomProviderDefinition(normalizedSettings, activeProfile.provider)
   const profileError = validateApiProfile(activeProfile, customProvider)
   if (profileError) {
-    showToast(`请先完善请求 API 配置：${profileError}`, 'error')
+    showToast(t('请先完善请求 API 配置：{0}', 'Complete the API configuration first: {0}', translateMessage(profileError)), 'error')
     useStore.getState().setShowSettings(true)
     return []
   }
@@ -171,7 +172,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
     ? input.prompts
     : normalizedSettings.showBatchPrompt && normalizedSettings.batchPromptEnabled ? splitBatchPrompts(prompt) : []
   if (useStore.getState().batchProgress) {
-    showToast('批量任务进行中，请等待完成或停止后再提交', 'error')
+    showToast(t('批量任务进行中，请等待完成或停止后再提交', 'Wait for the current batch to finish or stop it before submitting'), 'error')
     return []
   }
   // 检查通过后立即占位，避免后续 await 期间重复提交启动第二批
@@ -185,9 +186,9 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
       const coverage = await validateMaskMatchesImage(maskDraft.maskDataUrl, orderedInputImages[0].dataUrl)
       if (coverage === 'full' && !options.allowFullMask) {
         setConfirmDialog({
-          title: '确认编辑整张图片？',
-          message: '当前遮罩覆盖了整张图片，提交后可能会重绘全部内容。是否继续？',
-          confirmText: '继续提交',
+          title: t('确认编辑整张图片？', 'Edit the entire image?'),
+          message: t('当前遮罩覆盖了整张图片，提交后可能会重绘全部内容。是否继续？', 'The mask covers the entire image. Continuing may regenerate all of it. Continue?'),
+          confirmText: t('继续提交', 'Continue'),
           tone: 'warning',
           action: () => {
             void submitTask({ allowFullMask: true })
@@ -212,7 +213,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
   } catch (err) {
     console.error('保存参考图失败', err)
     endBatch(batchId)
-    showToast(`保存参考图失败：${err instanceof Error ? err.message : String(err)}`, 'error')
+    showToast(t('保存参考图失败：{0}', 'Could not save reference image: {0}', err instanceof Error ? err.message : String(err)), 'error')
     return []
   }
 
@@ -251,10 +252,10 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
   }
 
   if (batchPrompts.length) {
-    useStore.getState().showToast(`已开始批量提交 ${batchPrompts.length} 条提示词`, 'success')
+    useStore.getState().showToast(t('已开始批量提交 {0} 条提示词', 'Submitting a batch of {0} prompts', batchPrompts.length), 'success')
   } else {
     await startTask(prompt.trim())
-    useStore.getState().showToast('任务已提交', 'success')
+    useStore.getState().showToast(t('任务已提交', 'Task submitted'), 'success')
   }
 
   if (!input) {
@@ -323,13 +324,15 @@ async function runBatchPrompts(batchId: symbol, prompts: string[], limit: number
   const succeeded = phases.filter((phase) => phase === 'done').length
   const failed = total - submittedIds.size + phases.filter((phase) => phase === 'error').length
   const deleted = submittedIds.size - phases.length
-  const title = pending ? '批量提交结束' : '批量生成完成'
-  const counts = [`成功 ${succeeded} 条`, failed && `失败 ${failed} 条`, pending && `待恢复 ${pending} 条`, deleted && `已删除 ${deleted} 条`]
+  const title = pending ? t('批量提交结束', 'Batch submitted') : t('批量生成完成', 'Batch complete')
+  const counts = [t('成功 {0} 条', '{0} succeeded', succeeded), failed && t('失败 {0} 条', '{0} failed', failed), pending && t('待恢复 {0} 条', '{0} pending recovery', pending), deleted && t('已删除 {0} 条', '{0} deleted', deleted)]
   const partialFailure = submitted.some((task) => task.outputErrors?.length)
-  const summary = succeeded === total ? `${title}，${partialFailure ? '部分失败' : `共 ${total} 条`}` : `${title}：${counts.filter(Boolean).join('，')}`
-  const message = remoteCount ? `${summary}，其中 ${remoteCount} 张图片未下载` : summary
+  const summary = succeeded === total
+    ? t('{0}，{1}', '{0}: {1}', title, partialFailure ? t('部分失败', 'Partially failed') : t('共 {0} 条', '{0} total', total))
+    : t('{0}：{1}', '{0}: {1}', title, counts.filter(Boolean).join(t('，', ', ')))
+  const message = remoteCount ? t('{0}，其中 {1} 张图片未下载', '{0}, {1} images could not be downloaded', summary, remoteCount) : summary
   useStore.getState().showToast(message, failed ? 'error' : remoteCount || partialFailure ? 'warning' : pending || deleted ? 'info' : 'success')
-  showTaskCompletionNotification(title, `${message}。`)
+  showTaskCompletionNotification(title, t('{0}。', '{0}.', message))
 }
 
 /** 停止批量提交：立即结束批量状态，不再启动剩余提示词，已开始的任务继续执行 */
@@ -337,7 +340,7 @@ export function stopBatchPrompts() {
   const progress = useStore.getState().batchProgress
   if (!progress) return
   endBatch()
-  useStore.getState().showToast(`已停止批量提交，共提交 ${progress.started} / ${progress.total} 条，已开始的任务会继续完成`, 'info')
+  useStore.getState().showToast(t('已停止批量提交，共提交 {0} / {1} 条，已开始的任务会继续完成', 'Batch stopped after submitting {0} of {1} prompts. Started tasks will finish.', progress.started, progress.total), 'info')
 }
 
 async function executeTask(taskId: string, activeProfile: ApiProfile, requestSettings: AppSettings, prepared: ReturnType<typeof prepareImageRequest>, inputImageUrls: (string | null)[]) {
@@ -411,7 +414,7 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
       if (returnedPrompts.some((prompt) => prompt?.trim() && prompt.trim() !== requestPrompt.trim())) {
         showCodexCliPrompt()
       } else if (!returnedPrompts.some((prompt) => prompt?.trim())) {
-        showCodexCliPrompt(false, '接口没有返回官方 API 会返回的部分信息')
+        showCodexCliPrompt(false, t('接口没有返回官方 API 会返回的部分信息', 'The provider omitted some response details normally returned by the official API'))
       }
     }
 
@@ -433,12 +436,12 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
     const failedCount = result.failedRequests?.length ?? 0
     const remoteCount = result.remoteOutputs?.length ?? 0
     const count = fields.outputImages.length + remoteCount
-    const completionMessage = (failedCount ? '生成完成，部分失败' : `生成完成，共 ${count} 张图片`)
-      + (remoteCount ? `，其中 ${remoteCount} 张未下载` : '')
+    const completionMessage = (failedCount ? t('生成完成，部分失败', 'Generation finished with some failures') : t('生成完成，共 {0} 张图片', count === 1 ? 'Generation complete ({0} image)' : 'Generation complete ({0} images)', count))
+      + (remoteCount ? t('，其中 {0} 张未下载', ', {0} could not be downloaded', remoteCount) : '')
     // 批量任务只在整批结束时统一提示
     if (!activeBatch?.taskIds.has(taskId) && !isTaskHiddenByPrivacyMode(task)) {
       useStore.getState().showToast(completionMessage, failedCount || remoteCount ? 'warning' : 'success')
-      if (!isAgentTask(task)) showTaskCompletionNotification('图像生成完成', `${completionMessage}。`)
+      if (!isAgentTask(task)) showTaskCompletionNotification(t('图像生成完成', 'Image generation complete'), t('{0}。', '{0}.', completionMessage))
     }
     const currentMask = useStore.getState().maskDraft
     if (
@@ -598,8 +601,8 @@ export async function reuseConfig(task: TaskRecord) {
 
   showToast(
     temporaryProfile
-      ? `已临时复用该任务的 API 配置「${temporaryProfile.name}」`
-      : '已复用配置到输入框',
+      ? t('已临时复用该任务的 API 配置「{0}」', 'Temporarily using the task’s API configuration “{0}”', temporaryProfile.name)
+      : t('已复用配置到输入框', 'Task settings restored'),
     'success',
   )
 }
@@ -617,5 +620,5 @@ export async function editOutputs(task: TaskRecord) {
     addInputImage(image)
     added++
   }
-  showToast(`已添加 ${added} 张输出图到输入`, 'success')
+  showToast(t('已添加 {0} 张输出图到输入', added === 1 ? 'Added {0} output image as a reference' : 'Added {0} output images as references', added), 'success')
 }

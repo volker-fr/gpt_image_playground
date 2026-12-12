@@ -4,6 +4,7 @@ import { getImageExtension } from './dataUrl'
 import { trackDataTransfer } from './dataOperations'
 import { getNumberedFileNameBase, sanitizeFileNamePart } from './exportFileName'
 import { ensureImageCached } from './imageCache'
+import { t } from './i18n'
 import { apiFetch, isTauri } from './platform'
 import { pickSaveDir, saveFile, saveFileToDir, type SaveDir } from './saveFile'
 
@@ -29,12 +30,12 @@ export { formatExportFileTime } from './exportFileName'
 
 /** 客户端的下载成功提示附上保存位置，便于找到文件 */
 export function withSaveLocation(msg: string, location?: string) {
-  return location ? `${msg}，已保存到 ${location}` : msg
+  return location ? t('{0}，已保存到 {1}', '{0}, saved to {1}', msg, location) : msg
 }
 
 /** Rust 命令的错误是字符串（例如默认保存地址不可用），附上原因；其他错误只提示下载失败 */
 export function getDownloadErrorMessage(err: unknown) {
-  return typeof err === 'string' ? `下载失败，${err}` : '下载失败'
+  return typeof err === 'string' ? t('下载失败，{0}', 'Download failed: {0}', err) : t('下载失败', 'Download failed')
 }
 
 export function notifyDownloadResult(
@@ -48,12 +49,12 @@ export function notifyDownloadResult(
     return
   }
   if (result.failCount > 0) {
-    showToast(`部分下载失败：成功 ${result.successCount}，失败 ${result.failCount}`, 'error')
+    showToast(t('部分下载失败：成功 {0}，失败 {1}', 'Some downloads failed: {0} succeeded, {1} failed', result.successCount, result.failCount), 'error')
     return
   }
   const msg = typeof successMessage === 'function'
     ? successMessage(result.successCount)
-    : successMessage ?? (result.successCount > 1 ? `下载成功：${result.successCount} 张图片` : '下载成功')
+    : successMessage ?? (result.successCount > 1 ? t('下载成功：{0} 张图片', 'Downloaded {0} images', result.successCount) : t('下载成功', 'Download complete'))
   showToast(withSaveLocation(msg, result.location), 'success')
 }
 

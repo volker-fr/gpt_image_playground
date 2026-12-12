@@ -2,13 +2,18 @@ import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings, type 
 import { builtinAdapters, findProviderAdapter } from '../providers/registry'
 import {
   createDefaultOpenAIProfile,
+  DEFAULT_OPENAI_PROFILE_ENGLISH_NAME,
+  DEFAULT_OPENAI_PROFILE_NAME,
   getDefaultApiProfileId,
+  NEW_API_PROFILE_ENGLISH_NAME,
+  NEW_API_PROFILE_NAME,
   switchApiProfileProvider,
 } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { normalizeCustomProviderDefinition } from '../providers/customProviderSchema'
 import { normalizeStreamPartialImages } from './defaultApiUrl'
 import { normalizeBaseUrl, normalizeNewApiBaseUrl, isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from './devProxy'
+import { t } from './i18n'
 import { isTauri } from './platform'
 import {
   getDefaultPresetBaseUrl,
@@ -51,7 +56,9 @@ export function prepareSettingsForCommit(draft: AppSettings): AppSettings {
     const defaultModel = typeof defaults.defaultModel === 'string' ? defaults.defaultModel : defaults.defaultModel(profile.apiMode)
     return {
       ...profile,
-      name: profile.name.trim() || (profile.id === defaultProfileId ? '默认' : '新配置'),
+      name: profile.name.trim() || (isDefault
+        ? t(DEFAULT_OPENAI_PROFILE_NAME, DEFAULT_OPENAI_PROFILE_ENGLISH_NAME)
+        : t(NEW_API_PROFILE_NAME, NEW_API_PROFILE_ENGLISH_NAME)),
       baseUrl,
       model: profile.model.trim() || defaultModel,
       timeout: Number(profile.timeout) || DEFAULT_SETTINGS.timeout,

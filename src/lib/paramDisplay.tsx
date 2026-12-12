@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
+import { t } from './i18n'
 import type { TaskParams, TaskRecord } from '../types'
+import { formatParameterOptionLabel } from '../domain/image'
 import ViewportTooltip from '../components/ViewportTooltip'
 
 type ParamKey = keyof TaskParams
+
+export function formatBackgroundLabel(value: string) {
+  const label = formatParameterOptionLabel('background', value)
+  switch (value) {
+    case 'auto': return t(label, 'Auto')
+    case 'transparent': return t(label, 'Transparent')
+    case 'opaque': return t(label, 'Opaque')
+    default: return label
+  }
+}
 
 interface ParamValueProps {
   task: TaskRecord
@@ -19,7 +31,7 @@ interface ActualValueBadgeProps {
   tooltip?: string
 }
 
-export function ActualValueBadge({ value, className = '', variant = 'highlight', tooltip = 'API 实际响应值' }: ActualValueBadgeProps) {
+export function ActualValueBadge({ value, className = '', variant = 'highlight', tooltip = t('API 实际响应值', 'Actual API response value') }: ActualValueBadgeProps) {
   const [tooltipVisible, setTooltipVisible] = useState(false)
   const touchTimerRef = useRef<number | null>(null)
   const colorClass = variant === 'normal'
@@ -72,7 +84,7 @@ export function getParamDisplay(task: TaskRecord, paramKey: ParamKey, actualPara
   const actualValue = actualParams?.[paramKey]
   const hasActualValue = actualValue !== undefined && actualValue !== null
   const actualOnly = hasActualValue && (requestedValue == null || !supportsTaskParam(task, paramKey))
-  const displayValue = actualValue ?? requestedValue ?? '未设置'
+  const displayValue = actualValue ?? requestedValue ?? t('未设置', 'Unset')
   const isMismatch =
     hasActualValue && !actualOnly &&
     requestedValue !== 'auto' &&

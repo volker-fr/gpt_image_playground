@@ -7,6 +7,7 @@ export interface Announcement {
   content: string
   /** 正文下方的次要说明，纯文本，以较小的灰色文字显示，换行符会保留 */
   note?: string
+  en?: { title?: string; content?: string; note?: string; actionLabel?: string }
   /** 显示条件，缺省时总是显示；求值规则见 matchesWhen */
   when?: unknown
   action?: { label: string; url: string }
@@ -186,6 +187,15 @@ function normalizeAnnouncement(raw: unknown, baseUrl: string): Announcement | nu
   if (label && /^https?:\/\//i.test(url)) item.action = { label, url }
   const media = normalizeMedia(raw.media, baseUrl)
   if (media) item.media = media
+  if (isPlainObject(raw.en)) {
+    const title = readString(raw.en.title)
+    const content = typeof raw.en.content === 'string' && raw.en.content.trim() ? raw.en.content : undefined
+    const note = readString(raw.en.note)
+    const actionLabel = item.action ? readString(raw.en.actionLabel) : ''
+    if (title || content !== undefined || note || actionLabel) {
+      item.en = { title: title || undefined, content, note: note || undefined, actionLabel: actionLabel || undefined }
+    }
+  }
   return item
 }
 

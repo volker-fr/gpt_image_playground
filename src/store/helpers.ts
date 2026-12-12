@@ -7,6 +7,7 @@ import { getTaskPromptText } from '../lib/promptImageMentions'
 import { storeImage, storeImageWithSize } from '../lib/db'
 import { showBrowserNotification } from '../lib/browserNotification'
 import { cacheImage } from '../lib/imageCache'
+import { t, translateMessage } from '../lib/i18n'
 import { normalizeFavoritePatch } from '../lib/favoriteState'
 import type { CallApiResult } from '../providers/imagePipeline'
 import type { AgentApiResultImage } from '../lib/agentApi'
@@ -58,7 +59,7 @@ export function isConversationHiddenByPrivacyMode(conversationId: string) {
 export function showTaskFailureNotification(task: TaskRecord) {
   // Agent 任务由所在回合统一通知，批量任务在整批结束时汇总失败数量
   if (isAgentTask(task) || activeBatch?.taskIds.has(task.id) || isTaskHiddenByPrivacyMode(task)) return
-  showTaskCompletionNotification('图像生成失败', '请回到应用查看详情。', 'task-failure')
+  showTaskCompletionNotification(t('图像生成失败', 'Image generation failed'), t('请回到应用查看详情。', 'Open the app for details.'), 'task-failure')
 }
 
 export function skipSupportPromptForImportedData(tasks: TaskRecord[]) {
@@ -132,13 +133,18 @@ export function showCodexCliPrompt(force = false, reason = '接口返回的提�
   const promptKey = getCodexCliPromptKey(settings)
   if (!force && (settings.codexCli || state.dismissedCodexCliPrompts.includes(promptKey))) return
   const promptRewriteGuardMessage = settings.allowPromptRewrite
-    ? '当前已允许模型改写优化提示词，因此不会额外加入不改写要求。'
-    : '同时，提示词文本开头会加入简短的不改写要求，避免模型重写提示词，偏离原意。'
+    ? t('当前已允许模型改写优化提示词，因此不会额外加入不改写要求。', ' Prompt rewriting is enabled.')
+    : t('同时，提示词文本开头会加入简短的不改写要求，避免模型重写提示词，偏离原意。', ' The app also asks the model to preserve your original prompt.')
 
   state.setConfirmDialog({
-    title: '检测到 Codex CLI API',
-    message: `${reason}，当前 API 来源很可能是 Codex CLI。\n\n是否开启 Codex CLI 兼容模式？开启后会禁用在此处无效的质量参数，并在 Images API 多图生成时使用并发请求，解决该 API 数量参数无效的问题。${promptRewriteGuardMessage}`,
-    confirmText: '开启',
+    title: t('检测到 Codex CLI API', 'Codex CLI API detected'),
+    message: t(
+      '{0}，当前 API 来源很可能是 Codex CLI。\n\n是否开启 Codex CLI 兼容模式？开启后会禁用在此处无效的质量参数，并在 Images API 多图生成时使用并发请求，解决该 API 数量参数无效的问题。{1}',
+      '{0}. The current API source is likely Codex CLI.\n\nEnable Codex CLI compatibility mode? It disables the unsupported quality parameter and uses concurrent requests to generate multiple images.{1}',
+      translateMessage(reason),
+      promptRewriteGuardMessage,
+    ),
+    confirmText: t('开启', 'Enable'),
     action: () => {
       const state = useStore.getState()
       state.dismissCodexCliPrompt(promptKey)

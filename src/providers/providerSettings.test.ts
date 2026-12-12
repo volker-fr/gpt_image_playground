@@ -36,8 +36,8 @@ afterEach(() => {
 describe('isPristineNewOpenAIProfile', () => {
   const profile = normalizeApiProfile(createDefaultOpenAIProfile({ id: 'new-profile', name: '新配置' }))
 
-  it('allows replacing an untouched new profile during clipboard import', () => {
-    expect(isPristineNewOpenAIProfile(profile)).toBe(true)
+  it.each(['新配置', 'New configuration'])('allows replacing an untouched new profile named %s during clipboard import', (name) => {
+    expect(isPristineNewOpenAIProfile({ ...profile, name })).toBe(true)
   })
 
   it.each([
@@ -46,6 +46,7 @@ describe('isPristineNewOpenAIProfile', () => {
     { responseFormatB64Json: false },
     { selectedModel: profile.model },
     { description: '配置说明' },
+    { name: '我的配置' },
     { providerDrafts: { google: { model: 'example-model' } } },
     { apiKey: 'example-key' },
     { timeout: 120 },
@@ -480,7 +481,7 @@ describe('homepage model groups', () => {
 
     expect(active.model).toBe('m3')
     expect(getApiProfileModelGroups(settings, active.id, false)).toEqual([
-      { profileId: 'b', name: 'b', providerLabel: 'OpenAI', models: ['m2', 'm3'] },
+      { profileId: 'b', name: 'b', provider: 'openai', providerLabel: 'OpenAI', models: ['m2', 'm3'] },
     ])
   })
 
@@ -493,7 +494,7 @@ describe('homepage model groups', () => {
 
     expect(active.model).toBe('m3')
     expect(getApiProfileModelGroups(settings, active.id, false)).toEqual([
-      { profileId: 'b', name: 'b', providerLabel: 'OpenAI', models: ['m2', 'm3'] },
+      { profileId: 'b', name: 'b', provider: 'openai', providerLabel: 'OpenAI', models: ['m2', 'm3'] },
     ])
   })
 })

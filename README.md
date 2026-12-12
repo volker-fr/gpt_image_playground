@@ -703,11 +703,13 @@ https://cooksleep.github.io/gpt_image_playground?provider=new-api&apiUrl={addres
 | `title` | 必填，标题 |
 | `content` | 必填，Markdown 正文 |
 | `note` | 可选，正文下方的次要说明（纯文本） |
+| `en` | 可选，英文界面使用的 `title`、`content`、`note` 和 `actionLabel`，缺省字段使用原文 |
 | `when` | 可选，显示条件，缺省时总是显示 |
 | `action` | 可选，主按钮 `{ "label": "下载客户端", "url": "https://..." }` |
 | `media` | 可选，卡片顶部的媒体 `{ "type": "html" \| "image", "src": "announcements/xxx.html", "aspectRatio": "16/9" }` |
 
 `media.src` 为不以 `/` 开头的相对路径；`html` 页面需引用同目录下的外部 `.css`、`.js` 文件。
+显示英文公告时，HTML 媒体可通过 `lang=en` 查询参数切换语言。
 
 `when` 是一个对象，每个键都要满足：
 

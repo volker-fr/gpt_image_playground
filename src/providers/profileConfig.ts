@@ -40,6 +40,10 @@ export const DEFAULT_FAL_MODEL_LIST = [
   'bytedance/seedream/v5.5/text-to-image',
 ].join(', ')
 export const DEFAULT_OPENAI_PROFILE_ID = 'default-openai'
+export const DEFAULT_OPENAI_PROFILE_NAME = '默认'
+export const DEFAULT_OPENAI_PROFILE_ENGLISH_NAME = 'Default'
+export const NEW_API_PROFILE_NAME = '新配置'
+export const NEW_API_PROFILE_ENGLISH_NAME = 'New configuration'
 export const DEFAULT_API_TIMEOUT = 600
 
 export function getDefaultModelForMode(mode: ApiMode) {
@@ -84,7 +88,7 @@ export function createDefaultOpenAIProfile(overrides: Partial<ApiProfile> = {}):
     ...(!overrides.id && OPENAI_DEFAULTS?.showInModelList !== undefined
       ? { showInModelList: OPENAI_DEFAULTS.showInModelList }
       : {}),
-    name: OPENAI_DEFAULTS?.name ?? '默认',
+    name: OPENAI_DEFAULTS?.name ?? DEFAULT_OPENAI_PROFILE_NAME,
     provider: 'openai',
     baseUrl: DEFAULT_BASE_URL,
     apiKey: '',
@@ -110,14 +114,14 @@ export function createDefaultDeploymentProfile(): ApiProfile {
     return createDefaultOpenAIProfile({ apiKey: DEFAULT_API_URL_PATCH?.apiKey ?? '' })
   }
   return normalizeApiProfile({
-    id: DEFAULT_OPENAI_PROFILE_ID, name: '默认', imageGenerationModel: DEFAULT_IMAGES_MODEL, ...DEFAULT_API_URL_PATCH,
+    id: DEFAULT_OPENAI_PROFILE_ID, name: DEFAULT_OPENAI_PROFILE_NAME, imageGenerationModel: DEFAULT_IMAGES_MODEL, ...DEFAULT_API_URL_PATCH,
   })
 }
 
 export function createDefaultFalProfile(overrides: Partial<ApiProfile> = {}): ApiProfile {
   return {
     id: `fal-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    name: '新配置',
+    name: NEW_API_PROFILE_NAME,
     provider: 'fal',
     baseUrl: DEFAULT_FAL_BASE_URL,
     apiKey: '',
@@ -466,6 +470,8 @@ export function getProfileById(settings: AppSettings, profileId: string | null |
 export interface ApiProfileModelGroup {
   profileId: string
   name: string
+  englishName?: string
+  provider: ApiProvider
   providerLabel: string
   models: string[]
 }
@@ -488,6 +494,8 @@ export function getApiProfileModelGroups(
     .map((profile) => ({
       profileId: profile.id,
       name: profile.name,
+      ...(isStockOpenAIProfile(profile) && { englishName: DEFAULT_OPENAI_PROFILE_ENGLISH_NAME }),
+      provider: profile.provider,
       providerLabel: getApiProviderLabel(normalized, profile.provider),
       models: splitModelList(profile.model),
     }))
@@ -521,6 +529,10 @@ export function validateApiProfile(
 export function isDefaultOpenAIProfile(profile: ApiProfile): boolean {
   if (profile.id !== DEFAULT_OPENAI_PROFILE_ID || profile.apiKey || profile.isDefault || profile.provider !== 'openai') return false
   return getApiProfileContentKey(profile) === getApiProfileContentKey(normalizeApiProfile(createDefaultOpenAIProfile()))
+}
+
+export function isStockOpenAIProfile(profile: ApiProfile): boolean {
+  return profile.name === DEFAULT_OPENAI_PROFILE_NAME && !OPENAI_DEFAULTS?.name && !isPresetProfile(profile.id) && isDefaultOpenAIProfile(profile)
 }
 
 export function hasOnlyDefaultProfiles(settings: AppSettings): boolean {
@@ -565,7 +577,8 @@ export function getApiProfileContentKey(profile: ApiProfile): string {
 
 export function isPristineNewOpenAIProfile(profile: ApiProfile): boolean {
   if (profile.apiKey || profile.isDefault || profile.provider !== 'openai') return false
-  const initial = normalizeApiProfile(createDefaultOpenAIProfile({ id: profile.id, name: '新配置' }))
+  if (profile.name !== NEW_API_PROFILE_NAME && profile.name !== NEW_API_PROFILE_ENGLISH_NAME) return false
+  const initial = normalizeApiProfile(createDefaultOpenAIProfile({ id: profile.id, name: profile.name }))
   return getApiProfileContentKey(profile) === getApiProfileContentKey(initial)
 }
 

@@ -1,3 +1,9 @@
-// 应用通过 ?theme= 告知颜色模式
-const theme = new URLSearchParams(location.search).get('theme')
+// 应用通过地址参数传递颜色模式和语言
+const params = new URLSearchParams(location.search)
+const theme = params.get('theme')
 if (theme) document.documentElement.dataset.theme = theme
+if (params.get('lang') === 'en') {
+  document.documentElement.lang = 'en'
+  document.title = 'Gemini, Grok, and Seedream'
+  document.querySelector('main').setAttribute('aria-label', document.title)
+}

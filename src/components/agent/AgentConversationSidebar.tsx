@@ -4,6 +4,7 @@ import { useAgentConversationActions } from '../../hooks/useAgentConversationAct
 import { useLongPress } from '../../hooks/useLongPress'
 import { TooltipButton as AgentActionButton } from '../TooltipButton'
 import { CheckIcon, EditIcon, SidebarLeftIcon, TrashIcon } from '../icons'
+import { t } from '../../lib/i18n'
 
 function formatTime(value: number) {
   return new Date(value).toLocaleString()
@@ -65,10 +66,10 @@ export function AgentConversationSidebar() {
         <div className="pl-[max(1rem,env(safe-area-inset-left))] flex h-full min-h-0 w-full flex-col">
           <div className="safe-area-top shrink-0">
             <div className="flex h-14 items-center justify-between gap-2 px-4">
-              <AgentActionButton tooltip="折叠左侧边栏" onClick={() => setSidebarCollapsed(true)} wrapperClassName="relative inline-flex lg:hidden" className="p-2 -ml-2 text-fg-muted hover:text-fg rounded-lg transition-colors">
+              <AgentActionButton tooltip={t('折叠左侧边栏', 'Collapse sidebar')} onClick={() => setSidebarCollapsed(true)} wrapperClassName="relative inline-flex lg:hidden" className="p-2 -ml-2 text-fg-muted hover:text-fg rounded-lg transition-colors">
                 <SidebarLeftIcon className="w-5 h-5" />
               </AgentActionButton>
-              <AgentActionButton tooltip="新对话" onClick={createConversation} className="p-2 -mr-2 text-fg-muted hover:text-fg lg:hover:bg-fill rounded-lg transition-colors">
+              <AgentActionButton tooltip={t('新对话', 'New chat')} onClick={createConversation} className="p-2 -mr-2 text-fg-muted hover:text-fg lg:hover:bg-fill rounded-lg transition-colors">
                 <EditIcon className="w-5 h-5" />
               </AgentActionButton>
             </div>
@@ -78,13 +79,13 @@ export function AgentConversationSidebar() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索聊天..."
+              placeholder={t('搜索聊天...', 'Search chats…')}
               className="input-field w-full px-3 py-2 text-sm text-fg transition-colors placeholder:text-fg-faint focus:bg-white dark:focus:bg-white/[0.07]"
             />
           </div>
           <div className="space-y-1 overflow-y-auto flex-1 px-4 pb-4">
             {filteredConversations.length === 0 && (
-              <div className="px-2 py-8 text-center text-sm text-fg-faint">没有找到匹配的聊天</div>
+              <div className="px-2 py-8 text-center text-sm text-fg-faint">{t('没有找到匹配的聊天', 'No matching chats')}</div>
             )}
             {filteredConversations.map((item) => {
               const isGeneratingTitle = Boolean(agentGeneratingTitleIds[item.id])
@@ -119,7 +120,7 @@ export function AgentConversationSidebar() {
                   <div data-conversation-actions className={`flex shrink-0 items-center gap-1 overflow-hidden transition-all duration-150 ${editingId === item.id ? 'w-6 opacity-100' : `group-hover:w-[4.5rem] group-hover:opacity-100 group-focus-within:w-[4.5rem] group-focus-within:opacity-100 ${conversationActionsId === item.id ? 'w-[4.5rem] opacity-100' : 'w-0 opacity-0'}`}`}>
                     {editingId === item.id ? (
                       <AgentActionButton
-                        tooltip="确认"
+                        tooltip={t('确认', 'Confirm')}
                         onClick={(e) => e.stopPropagation()}
                         onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); confirmRename() }}
                         className="p-1.5 hover:bg-fill-hover rounded-md text-green-500 hover:text-green-600 transition-colors"
@@ -128,10 +129,10 @@ export function AgentConversationSidebar() {
                       </AgentActionButton>
                     ) : (
                       <>
-                        <AgentActionButton tooltip="编辑标题" className="p-1.5 text-fg-faint hover:text-fg-body disabled:text-fg-disabled disabled:hover:text-fg-disabled disabled:cursor-not-allowed" onClick={(e) => startRename(e, item.id, item.title)} disabled={isGeneratingTitle}>
+                        <AgentActionButton tooltip={t('编辑标题', 'Edit title')} className="p-1.5 text-fg-faint hover:text-fg-body disabled:text-fg-disabled disabled:hover:text-fg-disabled disabled:cursor-not-allowed" onClick={(e) => startRename(e, item.id, item.title)} disabled={isGeneratingTitle}>
                           <EditIcon className="w-4 h-4" />
                         </AgentActionButton>
-                        <AgentActionButton tooltip="删除" className="p-1.5 text-fg-faint hover:text-red-600" onClick={(e) => { e.stopPropagation(); requestDelete(item.id) }}>
+                        <AgentActionButton tooltip={t('删除', 'Delete')} className="p-1.5 text-fg-faint hover:text-red-600" onClick={(e) => { e.stopPropagation(); requestDelete(item.id) }}>
                           <TrashIcon className="w-4 h-4" />
                         </AgentActionButton>
                       </>

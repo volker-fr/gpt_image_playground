@@ -5,6 +5,7 @@ import { compareVersions, LICENSE_URL, MANUAL_CHECK_MIN_INTERVAL_MS } from '../.
 import { useStore } from '../../store'
 import { ChevronRightIcon, ExternalLinkIcon, GithubIcon, HeartIcon, HistoryIcon, RefreshIcon } from '../icons'
 import ViewportTooltip from '../ViewportTooltip'
+import { t } from '../../lib/i18n'
 
 interface AboutRowProps {
   icon: ReactNode
@@ -75,9 +76,9 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
       // 手动检查只复用一分钟内的缓存；有新版本时直接打开更新弹窗（即使该版本已被忽略）
       const next = await checkForUpdates(MANUAL_CHECK_MIN_INTERVAL_MS)
       if (next && compareVersions(next.version, __APP_VERSION__) > 0) setUpdateModalOpen(true)
-      else showToast('已是最新版本', 'success')
+      else showToast(t('已是最新版本', 'You’re up to date'), 'success')
     } catch (err) {
-      showToast(`检查更新失败：${err instanceof Error ? err.message : String(err)}`, 'error')
+      showToast(t(`检查更新失败：${err instanceof Error ? err.message : String(err)}`, `Could not check for updates: ${err instanceof Error ? err.message : String(err)}`), 'error')
     } finally {
       setChecking(false)
     }
@@ -85,11 +86,11 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
 
   const hasUpdate = Boolean(latest && compareVersions(latest.version, __APP_VERSION__) > 0)
   const checkStatus = checking ? (
-    <span className="shrink-0 text-xs text-fg-muted">正在检查…</span>
+    <span className="shrink-0 text-xs text-fg-muted">{t('正在检查…', 'Checking…')}</span>
   ) : checkError ? (
-    <span className="shrink-0 text-xs text-tone-red">检查失败</span>
+    <span className="shrink-0 text-xs text-tone-red">{t('检查失败', 'Update check failed')}</span>
   ) : latest ? (
-    <span className="shrink-0 text-xs text-fg-muted">已是最新版本</span>
+    <span className="shrink-0 text-xs text-fg-muted">{t('已是最新版本', 'You’re up to date')}</span>
   ) : null
 
   return (
@@ -145,7 +146,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
             </a>
           </p>
           <p data-selectable-text className="mt-3 text-xs leading-relaxed text-fg-muted">
-            本项目的成长离不开每一位用户的使用、反馈、贡献与支持，感谢一路有你。
+            {t('本项目的成长离不开每一位用户的使用、反馈、贡献与支持，感谢一路有你。', 'Thank you for using, improving, and supporting this project.')}
           </p>
         </div>
         <span className="relative inline-flex shrink-0" {...githubTooltip.handlers}>
@@ -153,25 +154,25 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
             href="https://github.com/CookSleep/gpt_image_playground"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="GitHub 仓库"
+            aria-label={t('GitHub 仓库', 'GitHub repository')}
             onClick={() => githubTooltip.dismiss()}
             className="rounded-lg p-1 text-fg-faint outline-none transition-colors hover:text-fg-body focus-visible:text-fg-body focus-visible:ring-2 focus-visible:ring-blue-500/40"
           >
             <GithubIcon className="h-6 w-6" />
           </a>
           <ViewportTooltip visible={githubTooltip.visible} className="whitespace-nowrap">
-            GitHub 仓库
+            {t('GitHub 仓库', 'GitHub repository')}
           </ViewportTooltip>
         </span>
       </div>
 
-      <AboutCard icon={<RefreshIcon className="h-4 w-4" />} title="版本与更新">
+      <AboutCard icon={<RefreshIcon className="h-4 w-4" />} title={t('版本与更新', 'Version and updates')}>
         {hasUpdate && !checking ? (
           <AboutRow
             highlight
             icon={<RefreshIcon className="h-4 w-4" />}
-            title="发现新版本"
-            subtitle={`当前版本 v${__APP_VERSION__}`}
+            title={t('发现新版本', 'Update available')}
+            subtitle={t(`当前版本 v${__APP_VERSION__}`, `Current version v${__APP_VERSION__}`)}
             onClick={() => setUpdateModalOpen(true)}
             right={(
               <span className="flex shrink-0 items-center gap-1">
@@ -183,8 +184,8 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
         ) : (
           <AboutRow
             icon={<RefreshIcon className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`} />}
-            title="检查更新"
-            subtitle={checkError && !checking ? checkError : `当前版本 v${__APP_VERSION__}`}
+            title={t('检查更新', 'Check for updates')}
+            subtitle={checkError && !checking ? checkError : t(`当前版本 v${__APP_VERSION__}`, `Current version v${__APP_VERSION__}`)}
             onClick={() => void handleCheck()}
             disabled={checking}
             right={checkStatus}
@@ -192,26 +193,26 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
         )}
         <AboutRow
           icon={<HistoryIcon className="h-4 w-4" />}
-          title="更新日志"
+          title={t('更新日志', 'Changelog')}
           onClick={() => setUpdateModalOpen(true)}
           right={CHEVRON}
         />
       </AboutCard>
 
-      <AboutCard icon={<HeartIcon className="h-4 w-4" />} title="支持与反馈">
+      <AboutCard icon={<HeartIcon className="h-4 w-4" />} title={t('支持与反馈', 'Support and feedback')}>
         <AboutRow
           icon={(
             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
             </svg>
           )}
-          title="反馈问题"
+          title={t('反馈问题', 'Report an issue')}
           href="https://github.com/CookSleep/gpt_image_playground/issues"
           right={EXTERNAL}
         />
         <AboutRow
           icon={<HeartIcon className="h-4 w-4" />}
-          title="赞助作者"
+          title={t('赞助作者', 'Sponsor the author')}
           href="https://www.ifdian.net/a/cooksleep"
           right={EXTERNAL}
         />
@@ -224,8 +225,8 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />
             </svg>
           )}
-          title="开源协议"
-          subtitle="本软件以 MIT 协议开源"
+          title={t('开源协议', 'Open-source license')}
+          subtitle={t('本软件以 MIT 协议开源', 'This software is open source under the MIT license')}
           href={LICENSE_URL}
           right={EXTERNAL}
         />
@@ -235,8 +236,8 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
           )}
-          title="第三方许可"
-          subtitle="本软件使用的字体与依赖库的许可"
+          title={t('第三方许可', 'Third-party licenses')}
+          subtitle={t('本软件使用的字体与依赖库的许可', 'Licenses for fonts and dependencies used in this app')}
           onClick={onOpenFontLicenses}
           right={CHEVRON}
         />

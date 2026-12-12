@@ -7,10 +7,12 @@ import { useDialogLayer } from '../hooks/useDialogLayer'
 import { useReleaseUpdates } from '../hooks/useReleaseUpdates'
 import MarkdownRenderer from './MarkdownRenderer'
 import { CloseIcon } from './icons'
+import { t, useLanguage } from '../lib/i18n'
 
 export default function AnnouncementModal({ ready }: { ready: boolean }) {
   const { pending, dismiss } = useAnnouncements(ready)
   const announcement = pending[0]
+  const language = useLanguage()
   // 启动时可能同时出现导入确认、存储错误等弹窗，公告让位于其他弹窗，关闭后再显示；隐私模式中暂不显示，不记为已读
   const blocked = useStore((s) => Boolean(
     s.privacyMode || s.confirmDialog || s.supportPromptOpen || s.showSettings || s.detailTaskId || s.lightboxImageId || s.maskEditorImageId || s.sketchBoard
@@ -28,12 +30,17 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
   const layer = useDialogLayer(close, 'app-dialogs', visible && hasDialogRoot)
 
   if (!visible || !announcement) return null
+  const translation = language === 'en' ? announcement.en : undefined
+  const title = translation?.title ?? announcement.title
+  const body = translation?.content ?? announcement.content
+  const note = translation?.note ?? announcement.note
   const media = announcement.media
-  // 沙箱页面跨源，读不到应用的颜色模式，通过地址参数告知
+  // 沙箱页面跨源，通过地址参数告知应用的颜色模式和语言
   const frameSrc = media?.type === 'html' ? new URL(media.src) : null
   frameSrc?.searchParams.set('theme', isDark ? 'dark' : 'light')
+  if (translation) frameSrc?.searchParams.set('lang', language)
   // 一句话的正文居中；多段或含列表的长正文左对齐，便于阅读
-  const longContent = /\n\s*\n|^\s*([-*+]|\d+\.)\s/m.test(announcement.content.trim())
+  const longContent = /\n\s*\n|^\s*([-*+]|\d+\.)\s/m.test(body.trim())
 
   const content = (
     <div
@@ -50,7 +57,7 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
           type="button"
           onClick={close}
           className="absolute right-3 top-3 z-10 rounded-full bg-white/70 p-1 text-fg-faint backdrop-blur transition hover:bg-gray-100 hover:text-fg-secondary dark:bg-gray-900/60 dark:hover:bg-gray-800/80"
-          aria-label="关闭"
+          aria-label={t('关闭', 'Close')}
         >
           <CloseIcon className="h-5 w-5" />
         </button>
@@ -64,7 +71,7 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
               {media.type === 'html' ? (
                 <iframe
                   src={frameSrc?.href}
-                  title={announcement.title}
+                  title={title}
                   sandbox="allow-scripts"
                   referrerPolicy="no-referrer"
                   tabIndex={-1}
@@ -76,12 +83,12 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
               )}
             </div>
           )}
-          <h3 className={`text-lg font-bold text-fg ${media ? '' : 'px-6'}`}>{announcement.title}</h3>
+          <h3 className={`text-lg font-bold text-fg ${media ? '' : 'px-6'}`}>{title}</h3>
           <div data-selectable-text className={`mt-2 text-[15px] leading-relaxed text-fg-secondary ${longContent ? 'text-left' : ''}`}>
-            <MarkdownRenderer content={announcement.content} />
+            <MarkdownRenderer content={body} />
           </div>
-          {announcement.note && (
-            <p data-selectable-text className="mt-3 whitespace-pre-line text-xs leading-relaxed text-fg-faint">{announcement.note}</p>
+          {note && (
+            <p data-selectable-text className="mt-3 whitespace-pre-line text-xs leading-relaxed text-fg-faint">{note}</p>
           )}
         </div>
         <div className="flex shrink-0 items-center justify-center gap-2 px-5 pt-2 pb-5">
@@ -90,7 +97,7 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
             onClick={next}
             className="btn-secondary whitespace-nowrap rounded-xl px-4 py-2 text-sm"
           >
-            {pending.length > 1 ? '下一条' : '知道了'}
+            {pending.length > 1 ? t('下一条', 'Next') : t('知道了', 'Got it')}
           </button>
           {announcement.action && (
             <a
@@ -100,7 +107,7 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
               onClick={next}
               className="whitespace-nowrap rounded-xl btn-primary px-4 py-2 text-sm font-medium transition"
             >
-              {announcement.action.label}
+              {translation?.actionLabel ?? announcement.action.label}
             </a>
           )}
         </div>

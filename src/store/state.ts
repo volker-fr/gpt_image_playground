@@ -26,6 +26,8 @@ import { DEFAULT_FAVORITE_COLLECTION_ID, createDefaultFavoriteCollection, ensure
 import { type PersistedAppState, createPersistedState, migratePersistedState, normalizePersistedState } from '../lib/persistedState'
 import { getGeneratedImageCount } from '../lib/taskState'
 import { isTauri } from '../lib/platform'
+import { getApiProfileDisplayName } from '../lib/profileDisplay'
+import { t, translateMessage } from '../lib/i18n'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { tauriStorage } from '../lib/tauriStorage'
 import { createPrivacyModeState, isPrivacyHiddenConversation, restorePrivacyInputState, type PrivacyModeState } from '../lib/privacyMode'
@@ -495,21 +497,25 @@ export const useStore = create<AppState>()(
           : null
         if (activeTextIssue?.kind === 'unsupported-profile' || activeTextIssue?.kind === 'native-gemini-text') {
           const isUnsupportedNativeText = activeTextIssue.kind === 'native-gemini-text'
+          const profileName = getApiProfileDisplayName(activeProfile)
           const reasonLine = isUnsupportedNativeText
-            ? `当前配置「${activeProfile.name}」选中的文本模型不支持原生 Agent 模式。`
+            ? t('当前配置「{0}」选中的文本模型不支持原生 Agent 模式。', 'The text model selected in “{0}” does not support native Agent mode.', profileName)
             : supportsResponsesApi(activeProfile.provider)
-              ? `当前配置「${activeProfile.name}」使用的是 Images API，仅支持生成图片，不支持原生 Agent 模式。`
-              : `当前配置「${activeProfile.name}」所属的服务商不支持原生 Agent 模式。`
+              ? t('当前配置「{0}」使用的是 Images API，仅支持生成图片，不支持原生 Agent 模式。', '“{0}” uses the Images API, which only generates images. Native Agent mode requires the Responses API.', profileName)
+              : t('当前配置「{0}」所属的服务商不支持原生 Agent 模式。', 'The provider for “{0}” does not support native Agent mode.', profileName)
           const nativeOption = isUnsupportedNativeText
-            ? '2. 或在「设置 → API 配置」中切换为支持 Responses API 的文本模型。'
+            ? t('2. 或在「设置 → API 配置」中切换为支持 Responses API 的文本模型。', '2. In Settings → API configuration, choose a text model that supports the Responses API.')
             : supportsResponsesApi(activeProfile.provider)
-              ? '2. 或在「设置 → API 配置」中将当前配置调整为 Responses API，或切换/新建支持 Responses API 的配置。'
-              : '2. 或在「设置 → API 配置」中切换/新建一个支持原生 Agent 的 Responses API 配置。'
+              ? t('2. 或在「设置 → API 配置」中将当前配置调整为 Responses API，或切换/新建支持 Responses API 的配置。', '2. In Settings → API configuration, change this profile to use the Responses API, or select or create a Responses API profile.')
+              : t('2. 或在「设置 → API 配置」中切换/新建一个支持原生 Agent 的 Responses API 配置。', '2. In Settings → API configuration, select or create a Responses API profile that supports native Agent mode.')
           state.setConfirmDialog({
-            title: '当前配置不支持原生 Agent 模式',
-            message: `${reasonLine}\n\n你可以任选以下方式使用 Agent：\n1. 前往「设置 → Agent 配置」，将「使用独立的 API 配置」切换为「混合」模式，用一个文本模型配置驱动当前图像模型；\n${nativeOption}`,
-            confirmText: '前往 Agent 配置',
-            cancelText: '取消',
+            title: t('当前配置不支持原生 Agent 模式', 'This configuration does not support native Agent mode'),
+            message: `${reasonLine}\n\n${t(
+              '你可以任选以下方式使用 Agent：\n1. 前往「设置 → Agent 配置」，将「使用独立的 API 配置」切换为「混合」模式，用一个文本模型配置驱动当前图像模型；',
+              'You can use Agent in either of these ways:\n1. In Settings → Agent configuration, set Use separate API configurations to Hybrid. A text model can then work with your current image model.',
+            )}\n${nativeOption}`,
+            confirmText: t('前往 Agent 配置', 'Open Agent configuration'),
+            cancelText: t('取消', 'Cancel'),
             action: () => {
               useStore.getState().setShowSettings(true, 'agent')
             },
@@ -517,26 +523,17 @@ export const useStore = create<AppState>()(
           return
         }
 
-        if (settings.agentApiConfigMode !== 'off') {
-          state.setConfirmDialog({
-            title: 'Agent API 配置不完整',
-            message: `${agentValidationError.message}\n\n请在「设置 → Agent 配置」中选择或调整可用配置。`,
-            confirmText: '去设置',
-            cancelText: '取消',
-            action: () => {
-              useStore.getState().setShowSettings(true, 'agent')
-            },
-          })
-          return
-        }
-
+        const separateConfig = settings.agentApiConfigMode !== 'off'
+        const advice = separateConfig
+          ? t('请在「设置 → Agent 配置」中选择或调整可用配置。', 'Select or edit a working configuration in Settings → Agent configuration.')
+          : t('你也可以前往「设置 → Agent 配置」将「使用独立的 API 配置」切换为「混合」模式，用一个文本模型配置驱动当前图像模型。', 'You can also set Use separate API configurations to Hybrid in Settings → Agent configuration to use a text model with your current image model.')
         state.setConfirmDialog({
-          title: 'Agent API 配置不完整',
-          message: `${agentValidationError.message}\n\n你也可以前往「设置 → Agent 配置」将「使用独立的 API 配置」切换为「混合」模式，用一个文本模型配置驱动当前图像模型。`,
-          confirmText: '去设置',
-          cancelText: '取消',
+          title: t('Agent API 配置不完整', 'Agent API configuration is incomplete'),
+          message: `${translateMessage(agentValidationError.message)}\n\n${advice}`,
+          confirmText: t('去设置', 'Open settings'),
+          cancelText: t('取消', 'Cancel'),
           action: () => {
-            useStore.getState().setShowSettings(true, 'api')
+            useStore.getState().setShowSettings(true, separateConfig ? 'agent' : 'api')
           },
         })
       },
@@ -1013,7 +1010,7 @@ export const useStore = create<AppState>()(
             ...restorePrivacyInputState(state.privacyMode.inputSnapshot, state),
           })
           const stopped = state.privacyMode.stoppedBatchPrompts
-          if (stopped > 0) get().showToast(`进入隐私模式时停止了批量提交，${stopped} 条提示词未提交`, 'info')
+          if (stopped > 0) get().showToast(t('进入隐私模式时停止了批量提交，{0} 条提示词未提交', stopped === 1 ? 'Privacy mode stopped the batch. {0} prompt was not submitted.' : 'Privacy mode stopped the batch. {0} prompts were not submitted.', stopped), 'info')
           return
         }
 

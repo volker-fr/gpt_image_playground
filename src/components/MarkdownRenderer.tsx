@@ -1,6 +1,7 @@
 import { memo, useEffect, useState, type ComponentProps } from 'react'
 import type { Components, ExtraProps, MathPlugin, StreamdownTranslations } from 'streamdown'
 import type { Components as ReactMarkdownComponents } from 'react-markdown'
+import { t, useLanguage } from '../lib/i18n'
 
 type MarkdownRendererProps = {
   content: string
@@ -30,7 +31,7 @@ const allowedUrlProtocols = new Set(['http:', 'https:', 'mailto:', 'tel:'])
 function MarkdownImage({ node: _node, src, onError, ...props }: ComponentProps<'img'> & ExtraProps) {
   const [failedSrc, setFailedSrc] = useState<typeof src>()
   if (!src) return null
-  if (failedSrc === src) return <span className="text-muted-foreground text-xs italic">图片不可用</span>
+  if (failedSrc === src) return <span className="text-muted-foreground text-xs italic">{t('图片不可用', 'Image unavailable')}</span>
   return (
     <img
       {...props}
@@ -95,7 +96,7 @@ const translations: Partial<StreamdownTranslations> = {
   copyTableAsMarkdown: '复制为 Markdown',
   copyTableAsTsv: '复制为 TSV',
   downloadFile: '下载文件',
-  downloadImage: '下载图片',
+  downloadImage: t('下载图片', 'Download image'),
   downloadTable: '下载表格',
   downloadTableAsCsv: '下载为 CSV',
   downloadTableAsMarkdown: '下载为 Markdown',
@@ -189,6 +190,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
   streaming = false,
   className = '',
 }: MarkdownRendererProps) {
+  const language = useLanguage()
   const [renderer, setRenderer] = useState<MarkdownRendererState>(() => loadedRenderer ?? { type: 'loading' })
   const [showRawText, setShowRawText] = useState(false)
 
@@ -246,7 +248,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
       mode={streaming ? 'streaming' : 'static'}
       parseIncompleteMarkdown={streaming}
       plugins={{ math: renderer.math.math }}
-      translations={translations}
+      translations={language === 'zh-CN' ? translations : undefined}
       urlTransform={safeUrl}
     >
       {content}

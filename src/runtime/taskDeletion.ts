@@ -14,6 +14,7 @@ import { putTask } from '../store/persistence'
 import { deleteUnreferencedImageIds, taskMatchesFilterStatus, taskHasOutputErrors } from '../store/helpers'
 import { agentRuntime, getAgentRoundControllerKey, markAgentTaskDeletedWhileRunning, scrubAgentOutputPayloadsForDeletedTasks, persistTaskDeletionCleanup, stopAgentImageTasks } from './agentHelpers'
 import { clearTaskExecution } from './taskRunner'
+import { t } from '../lib/i18n'
 
 export type AgentDeletionResult = 'deleted' | 'deleted-with-warning' | 'running' | 'not-found'
 
@@ -234,7 +235,7 @@ export async function removeTaskOutput(taskId: string, output: { imageId: string
   } catch (err) {
     console.error('保存结果删除失败', err)
     useStore.setState((state) => ({ tasks: state.tasks.map((item) => item === updated ? task : item) }))
-    useStore.getState().showToast('删除失败，请重试', 'error')
+    useStore.getState().showToast(t('删除失败，请重试', 'Could not delete. Try again'), 'error')
     return false
   }
   try {
@@ -242,7 +243,7 @@ export async function removeTaskOutput(taskId: string, output: { imageId: string
   } catch (err) {
     console.warn('清理已删除的结果图片失败', err)
   }
-  useStore.getState().showToast('结果已删除', 'success')
+  useStore.getState().showToast(t('结果已删除', 'Result deleted'), 'success')
   return true
 }
 
@@ -306,7 +307,7 @@ export async function removeMultipleTasks(taskIds: string[]) {
 
   const deletedCount = await removeTasks(taskIds)
   if (deletedCount === 0) return
-  useStore.getState().showToast(`已删除 ${deletedCount} 个任务`, 'success')
+  useStore.getState().showToast(t('已删除 {0} 个任务', 'Deleted {0} task(s)', deletedCount), 'success')
 }
 
 export async function clearFailedTasks(taskIds?: string[]) {
@@ -334,14 +335,14 @@ export async function clearFailedTasks(taskIds?: string[]) {
     const nextSelectedTaskIds = selectedTaskIds.filter((id) => !partialFailedTaskIds.has(id))
     if (nextSelectedTaskIds.length !== selectedTaskIds.length) setSelectedTaskIds(nextSelectedTaskIds)
     await Promise.all(updated.filter((task) => partialFailedTaskIds.has(task.id)).map((task) => putTask(task)))
-    showToast(`已清除 ${partialFailedTaskIds.size} 条部分失败记录`, 'success')
+    showToast(t('已清除 {0} 条部分失败记录', 'Cleared failures from {0} task(s)', partialFailedTaskIds.size), 'success')
   }
 }
 
 export async function removeTask(task: TaskRecord) {
   const deletedCount = await removeTasks([task.id])
   if (deletedCount === 0) return
-  useStore.getState().showToast('任务已删除', 'success')
+  useStore.getState().showToast(t('任务已删除', 'Task deleted'), 'success')
 }
 
 export async function deleteAgentConversation(id: string, deleteRelatedTasks = false) {

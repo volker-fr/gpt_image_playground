@@ -8,6 +8,7 @@ import { Checkbox } from '../Checkbox'
 import { TooltipButton as FavoriteActionButton } from '../TooltipButton'
 import { CheckIcon, CloseIcon, DragHandleIcon, EditIcon, FavoriteIcon, TrashIcon } from '../icons'
 import { useFavoriteCollectionActions } from './useFavoriteCollectionActions'
+import { t } from '../../lib/i18n'
 
 interface FavoriteCollectionSelection {
   checkedIds: string[]
@@ -83,7 +84,7 @@ export function FavoriteCollectionListModal({
       <div className="modal-backdrop" />
       <div className="relative z-10 flex max-h-[85vh] w-full max-w-[400px] flex-col overflow-hidden modal-panel animate-modal-in" onClick={(e) => e.stopPropagation()}>
         <div className="px-6 pt-6 pb-4 shrink-0 relative border-b border-line">
-          <FavoriteActionButton tooltip="关闭" onClick={onClose} wrapperClassName="absolute right-5 top-5 inline-flex" className="modal-close shrink-0 p-1.5">
+          <FavoriteActionButton tooltip={t('关闭', 'Close')} onClick={onClose} wrapperClassName="absolute right-5 top-5 inline-flex" className="modal-close shrink-0 p-1.5">
             <CloseIcon className="h-5 w-5" />
           </FavoriteActionButton>
           <h2 className="mb-2 pr-8 flex items-center gap-2.5 text-base font-bold text-fg leading-snug">
@@ -96,16 +97,16 @@ export function FavoriteCollectionListModal({
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden pt-3 pb-1">
           {selection && (
             <div className="flex items-center justify-between mb-1.5 px-6 shrink-0">
-              <span className="text-xs font-medium text-fg-muted">选择要保存的收藏夹</span>
+              <span className="text-xs font-medium text-fg-muted">{t('选择要保存的收藏夹', 'Choose collections')}</span>
               <div className="flex gap-0.5">
-                <button type="button" onClick={selection.onSelectAll} className={BULK_BUTTON_CLASS}>全选</button>
-                <button type="button" onClick={selection.onClear} className={BULK_BUTTON_CLASS}>清除</button>
+                <button type="button" onClick={selection.onSelectAll} className={BULK_BUTTON_CLASS}>{t('全选', 'Select all')}</button>
+                <button type="button" onClick={selection.onClear} className={BULK_BUTTON_CLASS}>{t('清除', 'Clear')}</button>
               </div>
             </div>
           )}
           <div className="flex-1 overflow-y-auto custom-scrollbar relative">
             {collections.length === 0 ? (
-              <div className="py-8 text-center text-sm text-fg-faint">暂无收藏夹</div>
+              <div className="py-8 text-center text-sm text-fg-faint">{t('暂无收藏夹', 'No collections')}</div>
             ) : collections.map((collection) => {
               const isDefault = collection.id === defaultFavoriteCollectionId
               const canDelete = collections.length > 1
@@ -134,7 +135,7 @@ export function FavoriteCollectionListModal({
                   <div className={`flex h-12 items-center flex-1 min-w-0 gap-3 pl-4 pr-3 ${selection ? 'cursor-pointer' : ''}`}>
                     <div
                       {...reorder.getHandleProps(collection.id, isEditing)}
-                      aria-label="拖拽排序"
+                      aria-label={t('拖拽排序', 'Drag to reorder')}
                       className="flex cursor-grab active:cursor-grabbing items-center justify-center text-fg-faint opacity-60 transition-opacity hover:opacity-100 shrink-0 touch-none select-none"
                     >
                       <DragHandleIcon className="h-3.5 w-3.5" />
@@ -166,7 +167,7 @@ export function FavoriteCollectionListModal({
                   <div className={`flex shrink-0 items-center justify-end gap-2 overflow-hidden pr-4 transition-all duration-150 ${isEditing ? 'w-12' : 'w-28'}`}>
                     {isEditing ? (
                       <FavoriteActionButton
-                        tooltip="确认"
+                        tooltip={t('确认', 'Confirm')}
                         onMouseDown={(e) => {
                           e.preventDefault()
                           e.stopPropagation()
@@ -179,7 +180,7 @@ export function FavoriteCollectionListModal({
                     ) : (
                       <>
                         <FavoriteActionButton
-                          tooltip={isDefault ? '取消默认收藏夹' : '设为默认收藏夹'}
+                          tooltip={isDefault ? t('取消默认收藏夹', 'Clear default collection') : t('设为默认收藏夹', 'Set as default collection')}
                           stopPropagation
                           onClick={(e) => {
                             e.preventDefault()
@@ -190,14 +191,14 @@ export function FavoriteCollectionListModal({
                           <FavoriteIcon filled={isDefault} className="w-3.5 h-3.5" />
                         </FavoriteActionButton>
                         <FavoriteActionButton
-                          tooltip="重命名"
+                          tooltip={t('重命名', 'Rename')}
                           onClick={(e) => startRename(e, collection)}
                           className="p-1.5 hover:bg-fill-hover rounded-md text-fg-faint hover:text-fg-body transition-colors"
                         >
                           <EditIcon className="w-3.5 h-3.5" />
                         </FavoriteActionButton>
                         <FavoriteActionButton
-                          tooltip={canDelete ? '删除' : '至少保留一个收藏夹'}
+                          tooltip={canDelete ? t('删除', 'Delete') : t('至少保留一个收藏夹', 'Keep at least one collection')}
                           disabled={!canDelete}
                           stopPropagation
                           onClick={(e) => {
@@ -226,7 +227,7 @@ export function FavoriteCollectionListModal({
                 if (event.key === 'Enter') handleCreate()
               }}
               type="text"
-              placeholder="新建收藏夹..."
+              placeholder={t('新建收藏夹...', 'New collection…')}
               className="input-field min-w-0 flex-1 px-4 py-2 text-sm text-fg"
             />
             <button
@@ -235,13 +236,13 @@ export function FavoriteCollectionListModal({
               disabled={!draft.trim()}
               className="inline-flex items-center justify-center rounded-xl bg-fill-hover px-5 py-2 text-sm font-medium text-fg transition hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed dark:hover:bg-white/20"
             >
-              新建
+              {t('新建', 'Create')}
             </button>
           </div>
           {selection && (
             <div className="mt-5 flex gap-4">
-              <button type="button" onClick={onClose} className="btn-secondary flex-1 rounded-xl px-4 py-2.5 text-sm font-medium text-fg-body">取消</button>
-              <button type="button" onClick={selection.onConfirm} className="flex-1 rounded-xl btn-primary px-4 py-2.5 text-sm font-medium transition-colors shadow-sm border border-transparent">确认</button>
+              <button type="button" onClick={onClose} className="btn-secondary flex-1 rounded-xl px-4 py-2.5 text-sm font-medium text-fg-body">{t('取消', 'Cancel')}</button>
+              <button type="button" onClick={selection.onConfirm} className="flex-1 rounded-xl btn-primary px-4 py-2.5 text-sm font-medium transition-colors shadow-sm border border-transparent">{t('确认', 'Confirm')}</button>
             </div>
           )}
         </div>

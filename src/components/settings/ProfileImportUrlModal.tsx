@@ -9,6 +9,7 @@ import { createProfileImportUrl } from '../../lib/profileImportUrl'
 import { useStore } from '../../store'
 import { Checkbox } from '../Checkbox'
 import { CloseIcon, CopyIcon } from '../icons'
+import { t } from '../../lib/i18n'
 
 interface CopyImportUrlOptions {
   useNewApiAddress: boolean
@@ -70,11 +71,11 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
       await copyTextToClipboard(url)
       // 客户端切回窗口时会检查剪贴板，本机刚复制的链接不再提示导入
       handledImportLinks.add(url)
-      const message = includeApiKey ? '导入 URL 已复制（包含 API Key）' : '导入 URL 已复制'
-      showToast(isTauri ? `${message}，在其他设备的客户端中复制此链接后切回客户端即可导入` : message, 'success')
+      const message = includeApiKey ? t('导入 URL 已复制（包含 API Key）', 'Import URL copied with API key') : t('导入 URL 已复制', 'Import URL copied')
+      showToast(isTauri ? t(`${message}，在其他设备的客户端中复制此链接后切回客户端即可导入`, `${message}. To import on another device, copy this link and switch back to the app.`) : message, 'success')
       onClose()
     } catch (err) {
-      showToast(getClipboardFailureMessage('复制导入 URL 失败', err), 'error')
+      showToast(getClipboardFailureMessage(t('复制导入 URL 失败', 'Could not copy import URL'), err), 'error')
     }
   }
 
@@ -94,36 +95,36 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
           type="button"
           onClick={onClose}
           className="modal-close absolute right-4 top-4 shrink-0 p-1.5"
-          aria-label="关闭"
+          aria-label={t('关闭', 'Close')}
         >
           <CloseIcon className="h-5 w-5" />
         </button>
 
         <h3 className="mb-3 pr-8 flex items-start gap-2.5 text-base font-bold text-fg leading-snug">
           <CopyIcon className="h-5 w-5 shrink-0 text-blue-500 mt-0.5" />
-          <span>复制导入配置「{profile.name}」的 URL</span>
+          <span>{t('复制导入配置「', 'Copy import URL for “')}{profile.name}{t('」的 URL', '”')}</span>
         </h3>
         <div className="text-sm text-fg-muted mb-5 leading-relaxed">
-          是否包含 API Key？如果选择「不包含」，可额外配置是否使用 New API 变量。
+          {t('是否包含 API Key？如果选择「不包含」，可额外配置是否使用 New API 变量。', 'Include the API key? If you exclude it, you can choose whether to use New API variables.')}
         </div>
 
         <div className="mb-6 rounded-2xl bg-fill-subtle p-4 ring-1 ring-edge">
-          <div className="text-sm font-medium text-fg mb-3.5">New API 变量配置</div>
+          <div className="text-sm font-medium text-fg mb-3.5">{t('New API 变量配置', 'New API variables')}</div>
           <div className="space-y-3">
             <Checkbox
               checked={options.useNewApiAddress}
               onChange={(checked) => onOptionsChange({ useNewApiAddress: checked })}
-              label={<>使用 <code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{address}'}</code> (不含 /v1)</>}
+              label={<>{t('使用 ', 'Use ')}<code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{address}'}</code> {t(' (不含 /v1)', ' (without /v1)')}</>}
             />
             <Checkbox
               checked={options.useNewApiKey}
               onChange={(checked) => onOptionsChange({ useNewApiKey: checked })}
-              label={<>使用 <code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{key}'}</code></>}
+              label={<>{t('使用 ', 'Use ')}<code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{key}'}</code></>}
             />
             <Checkbox
               checked={options.useNewApiModel}
               onChange={(checked) => onOptionsChange({ useNewApiModel: checked })}
-              label={<>使用 <code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{model}'}</code></>}
+              label={<>{t('使用 ', 'Use ')}<code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{model}'}</code></>}
             />
           </div>
         </div>
@@ -133,13 +134,13 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
             onClick={() => onCopy(false)}
             className="btn-secondary flex-1 py-2 rounded-xl text-sm"
           >
-            不包含
+            {t('不包含', 'Exclude API key')}
           </button>
           <button
             onClick={() => onCopy(true)}
             className="flex-1 py-2 rounded-xl btn-primary text-sm font-medium transition shadow-sm shadow-blue-500/20"
           >
-            包含 API Key
+            {t('包含 API Key', 'Include API key')}
           </button>
         </div>
       </div>
