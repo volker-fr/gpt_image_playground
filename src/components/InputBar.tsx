@@ -1,4 +1,5 @@
 import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect } from 'react'
+import { t } from '../lib/i18n'
 import { useStore, submitTask, submitAgentMessage, stopAgentResponse } from '../store'
 import { getInputImageProfile, isAgentTextModel, resolveImageSpec } from '../domain/image'
 import { createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile } from '../store/settingsSchema'
@@ -205,27 +206,27 @@ export default function InputBar() {
   const loadingImages = inputImages.some((img) => !img.dataUrl)
   const inputImageLimit = imageSpec.output.inputImageLimit
   const inputLimitHint = inputImageLimit === 0
-    ? `${params.output_format.toUpperCase()} 输出不支持参考图，请移除参考图或切换格式`
-    : `超出当前模型的 ${inputImageLimit} 张参考图上限，请移除超限图片或切换模型后提交`
+    ? t('{0} 输出不支持参考图，请移除参考图或切换格式', '{0} output does not support reference images. Remove them or choose a different format.', params.output_format.toUpperCase())
+    : t('超出当前模型的 {0} 张参考图上限，请移除超限图片或切换模型后提交', 'This model accepts up to {0} reference images. Remove the extra images or switch models.', inputImageLimit)
   const batchEnabled = appMode === 'gallery' && settings.showBatchPrompt && settings.batchPromptEnabled
   // 批量进行中始终在画廊显示入口，以便查看进度和停止
   const showBatch = appMode === 'gallery' && (settings.showBatchPrompt || batchRunning)
   const batchPromptCount = useMemo(() => batchEnabled ? splitBatchPrompts(prompt).length : 0, [batchEnabled, prompt])
   const submitButtonAriaLabel = activeAgentIsRunning
-    ? '停止生成'
+    ? t('停止生成', 'Stop generation')
     : hasSubmitApiConfig
-    ? maskDraft ? '遮罩编辑' : batchEnabled ? `批量生成 ${batchPromptCount} 条` : '生成图像'
-    : '请先配置 API'
-  const submitDisabledReason = !hasSubmitApiConfig ? '尚未完成 API 配置，请在右上角设置中进行'
-    : unsupportedModelReason ?? imageSpec.error ?? (loadingImages ? '正在读取参考图'
+    ? maskDraft ? t('遮罩编辑', 'Edit with mask') : batchEnabled ? t('批量生成 {0} 条', 'Generate batch ({0})', batchPromptCount) : t('生成图像', 'Generate image')
+    : t('请先配置 API', 'Configure API first')
+  const submitDisabledReason = !hasSubmitApiConfig ? t('尚未完成 API 配置，请在右上角设置中进行', 'Open Settings in the upper-right corner to finish API setup')
+    : unsupportedModelReason ?? imageSpec.error ?? (loadingImages ? t('正在读取参考图', 'Loading reference images')
     : !batchRunning ? ''
-    : appMode === 'agent' ? '画廊批量任务进行中，请等待完成或回到画廊停止后再提交' : '批量任务进行中，请等待完成或停止后再提交')
+    : appMode === 'agent' ? t('画廊批量任务进行中，请等待完成或回到画廊停止后再提交', 'A Gallery batch is running. Wait for it to finish or stop it in the Gallery.') : t('批量任务进行中，请等待完成或停止后再提交', 'A batch is running. Wait for it to finish or stop it before submitting.'))
   const canSubmit = Boolean(prompt.trim() && !activeAgentIsRunning && !submitDisabledReason)
-  const submitTooltipText = activeAgentIsRunning ? '停止生成' : submitDisabledReason
+  const submitTooltipText = activeAgentIsRunning ? t('停止生成', 'Stop generation') : submitDisabledReason
   const showSubmitTooltip = submitHover && Boolean(submitTooltipText)
   const promptPlaceholder = batchEnabled
-    ? '每条提示词之间空两行分隔，可输入 @ 来指定参考图...'
-    : '描述你想生成的图片，可输入 @ 来指定参考图...'
+    ? t('每条提示词之间空两行分隔，可输入 @ 来指定参考图...', 'Leave two blank lines between prompts. Enter @ to reference an image…')
+    : t('描述你想生成的图片，可输入 @ 来指定参考图...', 'Describe the image you want to generate. Enter @ to reference an image…')
   const submitCurrentMode = useCallback(() => {
     if (appMode === 'agent') {
       void submitAgentMessage()
@@ -240,7 +241,7 @@ export default function InputBar() {
   const autoSizeReason = imageSpec.sizePolicy.mode === 'seedream' && sizeOptions?.slice(1).some((option) => !option.disabledReason)
     ? undefined : sizeOptions?.[0]?.disabledReason
 
-  const uploadImageTooltipText = '添加图片'
+  const uploadImageTooltipText = t('添加图片', 'Add image')
   useEffect(() => {
     if (Object.keys(imageSpec.draftChanges).length) setParams(imageSpec.draftChanges)
   }, [imageSpec.draftChanges, setParams])
@@ -344,7 +345,7 @@ export default function InputBar() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
-              拍照
+              {t('拍照', 'Take photo')}
             </button>
           )}
           <button
@@ -355,7 +356,7 @@ export default function InputBar() {
             }}
           >
             <ImportIcon className="w-4 h-4" />
-            上传图片
+            {t('上传图片', 'Upload image')}
           </button>
           <button
             className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
@@ -365,7 +366,7 @@ export default function InputBar() {
             }}
           >
             <LinkIcon className="w-4 h-4" />
-            添加链接
+            {t('添加链接', 'Add links')}
           </button>
           <button
             className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
@@ -375,7 +376,7 @@ export default function InputBar() {
             }}
           >
             <SketchIcon className="w-4 h-4" />
-            画板
+            {t('画板', 'Sketch board')}
           </button>
         </div>
       )}
@@ -499,7 +500,7 @@ export default function InputBar() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
                     </svg>
                   )}
-                  <span className="sm:hidden">{activeAgentIsRunning ? '停止生成' : maskDraft ? '遮罩编辑' : batchEnabled ? `批量生成 ${batchPromptCount} 条` : '生成图像'}</span>
+                  <span className="sm:hidden">{activeAgentIsRunning ? t('停止生成', 'Stop generation') : maskDraft ? t('遮罩编辑', 'Edit with mask') : batchEnabled ? t('批量生成 {0} 条', 'Generate batch ({0})', batchPromptCount) : t('生成图像', 'Generate image')}</span>
                 </button>
               </div>
             </div>

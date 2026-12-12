@@ -26,6 +26,7 @@ import { DEFAULT_FAVORITE_COLLECTION_ID, createDefaultFavoriteCollection, ensure
 import { type PersistedAppState, createPersistedState, migratePersistedState, normalizePersistedState } from '../lib/persistedState'
 import { getGeneratedImageCount } from '../lib/taskState'
 import { isTauri } from '../lib/platform'
+import { t } from '../lib/i18n'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { tauriStorage } from '../lib/tauriStorage'
 import { createPrivacyModeState, isPrivacyHiddenConversation, restorePrivacyInputState, type PrivacyModeState } from '../lib/privacyMode'
@@ -1013,7 +1014,7 @@ export const useStore = create<AppState>()(
             ...restorePrivacyInputState(state.privacyMode.inputSnapshot, state),
           })
           const stopped = state.privacyMode.stoppedBatchPrompts
-          if (stopped > 0) get().showToast(`进入隐私模式时停止了批量提交，${stopped} 条提示词未提交`, 'info')
+          if (stopped > 0) get().showToast(t('进入隐私模式时停止了批量提交，{0} 条提示词未提交', stopped === 1 ? 'Privacy mode stopped the batch. {0} prompt was not submitted.' : 'Privacy mode stopped the batch. {0} prompts were not submitted.', stopped), 'info')
           return
         }
 

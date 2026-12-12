@@ -9,6 +9,7 @@ import { normalizeSettings } from '../../store/settingsSchema'
 import { reorderById, useVerticalDragReorder } from '../../hooks/useVerticalDragReorder'
 import { ChevronDownIcon, CopyIcon, DragHandleIcon, LinkIcon, PlusIcon, TrashIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
+import { t } from '../../lib/i18n'
 
 interface ApiProfileListProps {
   draft: AppSettings
@@ -114,10 +115,10 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
   return (
     <>
       <div className="mb-1.5 flex items-center gap-1.5">
-        <span className="block text-sm text-fg-secondary">当前配置</span>
+        <span className="block text-sm text-fg-secondary">{t('当前配置', 'Current configuration')}</span>
         <TooltipButton
-          tooltip="复制导入 URL"
-          ariaLabel={`复制导入配置「${activeProfile.name}」的 URL`}
+          tooltip={t('复制导入 URL', 'Copy import URL')}
+          ariaLabel={t(`复制导入配置「${activeProfile.name}」的 URL`, `Copy import URL for “${activeProfile.name}”`)}
           onClick={() => confirmCopyProfileImportUrl(activeProfile)}
           className="flex h-5 w-5 items-center justify-center rounded-md text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
         >
@@ -125,8 +126,8 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
         </TooltipButton>
         {!presetConfigOnly && (
           <TooltipButton
-            tooltip="复制当前配置"
-            ariaLabel={`复制一份配置「${activeProfile.name}」`}
+            tooltip={t('复制当前配置', 'Duplicate current configuration')}
+            ariaLabel={t(`复制一份配置「${activeProfile.name}」`, `Duplicate configuration “${activeProfile.name}”`)}
             onClick={duplicateActiveProfile}
             className="flex h-5 w-5 items-center justify-center rounded-md text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
           >
@@ -167,7 +168,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                   }}
                   className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-tone-blue transition-colors hover:bg-tint-blue"
                 >
-                  <span className="truncate font-semibold">创建新配置</span>
+                  <span className="truncate font-semibold">{t('创建新配置', 'Create configuration')}</span>
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center">
                     <PlusIcon className="h-4 w-4" />
                   </span>
@@ -201,7 +202,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                         {!presetConfigOnly && (
                           <div
                             {...reorder.getHandleProps(profile.id)}
-                            aria-label="拖拽排序"
+                            aria-label={t('拖拽排序', 'Drag to reorder')}
                             className="flex cursor-grab active:cursor-grabbing items-center justify-center text-fg-faint opacity-60 transition-opacity hover:opacity-100 touch-none select-none"
                           >
                             <DragHandleIcon className="h-3.5 w-3.5" />
@@ -215,8 +216,8 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
 
                       <div className="flex shrink-0 items-center gap-1">
                         <TooltipButton
-                          tooltip="复制导入 URL"
-                          ariaLabel={`复制导入配置「${profile.name}」的 URL`}
+                          tooltip={t('复制导入 URL', 'Copy import URL')}
+                          ariaLabel={t(`复制导入配置「${profile.name}」的 URL`, `Copy import URL for “${profile.name}”`)}
                           stopPropagation
                           onClick={(e) => {
                             e.preventDefault()
@@ -229,15 +230,15 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                         </TooltipButton>
                         {!presetConfigOnly && (isDefaultProfile || draft.profiles.length > 1) && (
                           <TooltipButton
-                            tooltip={isPresetProfile && presetDeletionPrevented ? '预置配置不可删除' : '删除配置'}
+                            tooltip={isPresetProfile && presetDeletionPrevented ? t('预置配置不可删除', 'Preset configurations can’t be deleted') : t('删除配置', 'Delete configuration')}
                             disabled={isPresetProfile && presetDeletionPrevented}
                             showOnClick={isPresetProfile && presetDeletionPrevented}
                             stopPropagation
                             onClick={(e) => {
                               e.preventDefault()
                               setConfirmDialog({
-                                title: '删除配置',
-                                message: `确定要删除配置「${profile.name}」吗？`,
+                                title: t('删除配置', 'Delete configuration'),
+                                message: t(`确定要删除配置「${profile.name}」吗？`, `Delete the configuration “${profile.name}”?`),
                                 action: () => deleteProfile(profile.id),
                               })
                             }}

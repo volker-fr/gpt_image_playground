@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
+import { t } from '../lib/i18n'
 import { useStore } from '../store'
 import { canvasToBlob, loadImage } from '../lib/canvasImage'
 import { blobToDataUrl } from '../lib/dataUrl'
@@ -47,7 +48,7 @@ function getCanvasPoint(canvas: HTMLCanvasElement, event: ReactPointerEvent<HTML
 
 function fillWhiteMask(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) throw new Error('当前浏览器不支持 Canvas')
+  if (!ctx) throw new Error(t('当前浏览器不支持 Canvas', 'This browser does not support Canvas'))
   ctx.globalCompositeOperation = 'source-over'
   ctx.clearRect(0, 0, canvas.width, canvas.height)
   ctx.fillStyle = '#fff'
@@ -58,11 +59,11 @@ function drawMaskImageToCanvas(maskImage: HTMLImageElement, maskCanvas: HTMLCanv
   const maskAspect = maskImage.naturalWidth / maskImage.naturalHeight
   const canvasAspect = maskCanvas.width / maskCanvas.height
   if (Math.abs(maskAspect - canvasAspect) > 0.001) {
-    throw new Error('遮罩尺寸与当前图片不一致')
+    throw new Error(t('遮罩尺寸与当前图片不一致', 'The mask size does not match the image'))
   }
 
   const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true })
-  if (!maskCtx) throw new Error('当前浏览器不支持 Canvas')
+  if (!maskCtx) throw new Error(t('当前浏览器不支持 Canvas', 'This browser does not support Canvas'))
   maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height)
   maskCtx.imageSmoothingEnabled = true
   maskCtx.imageSmoothingQuality = 'high'
@@ -119,13 +120,13 @@ function MaskEditor({ imageId }: { imageId: string }) {
 
   const handleRemoveMask = () => {
     setConfirmDialog({
-      title: '移除遮罩',
-      message: '确定要撤销对这张图片的所有涂抹并移除遮罩吗？',
+      title: t('移除遮罩', 'Remove mask'),
+      message: t('确定要撤销对这张图片的所有涂抹并移除遮罩吗？', 'Discard all brush strokes and remove the mask from this image?'),
       tone: 'danger',
       action: () => {
         clearMaskDraft()
         setMaskEditorImageId(null)
-        showToast('已移除遮罩', 'success')
+        showToast(t('已移除遮罩', 'Mask removed'), 'success')
       },
     })
   }
@@ -254,7 +255,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
         const dataUrl = await ensureImageCached(imageId)
         if (cancelled) return
         if (!dataUrl) {
-          showToast('图片已不存在，无法编辑遮罩', 'error')
+          showToast(t('图片已不存在，无法编辑遮罩', 'The image is unavailable. Its mask cannot be edited.'), 'error')
           setMaskEditorImageId(null)
           return
         }
@@ -275,7 +276,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
         }
 
         const imageCtx = imageCanvas.getContext('2d')
-        if (!imageCtx) throw new Error('当前浏览器不支持 Canvas')
+        if (!imageCtx) throw new Error(t('当前浏览器不支持 Canvas', 'This browser does not support Canvas'))
         imageCtx.clearRect(0, 0, imageCanvas.width, imageCanvas.height)
         imageCtx.drawImage(image, 0, 0)
 
@@ -289,7 +290,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
           } catch (err) {
             fillWhiteMask(maskCanvas)
             showToast(
-              `遮罩草稿加载失败，已重置为空白遮罩：${err instanceof Error ? err.message : String(err)}`,
+              t('遮罩草稿加载失败，已重置为空白遮罩：{0}', 'Could not load the mask draft. Reset to a blank mask: {0}', err instanceof Error ? err.message : String(err)),
               'error',
             )
           }
@@ -300,7 +301,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
         setSize(nextSize)
         if (preparedTarget.wasResized) {
           showToast(
-            `已为遮罩编辑按官方要求调整图片尺寸：\n${preparedTarget.originalWidth}×${preparedTarget.originalHeight} → ${preparedTarget.width}×${preparedTarget.height}`,
+            t('已为遮罩编辑按官方要求调整图片尺寸：\n{0}×{1} → {2}×{3}', 'Resized the image to meet mask editing requirements:\n{0}×{1} → {2}×{3}', preparedTarget.originalWidth, preparedTarget.originalHeight, preparedTarget.width, preparedTarget.height),
             'info',
           )
         }
@@ -441,7 +442,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
         updatedAt: Date.now(),
       })
       setMaskEditorImageId(null)
-      showToast('遮罩已保存', 'success')
+      showToast(t('遮罩已保存', 'Mask saved'), 'success')
     } catch (err) {
       if (saveTokenRef.current !== token) return
       showToast(err instanceof Error ? err.message : String(err), 'error')
@@ -462,29 +463,29 @@ function MaskEditor({ imageId }: { imageId: string }) {
     <EditorShell onBackdropClick={close}>
       <EditorTopBar
         left={
-          <TooltipButton tooltip="取消" className={EDITOR_ICON_BUTTON_CLASS} disabled={isSaving} onClick={close}>
+          <TooltipButton tooltip={t('取消', 'Cancel')} className={EDITOR_ICON_BUTTON_CLASS} disabled={isSaving} onClick={close}>
             <CloseIcon className="h-5 w-5" />
           </TooltipButton>
         }
         center={
           <>
-            <TooltipButton tooltip="画笔" className={getEditorToolButtonClass(tool === 'brush')} disabled={!isReady || isSaving} onClick={() => setTool('brush')}>
+            <TooltipButton tooltip={t('画笔', 'Brush')} className={getEditorToolButtonClass(tool === 'brush')} disabled={!isReady || isSaving} onClick={() => setTool('brush')}>
               <PenIcon />
             </TooltipButton>
-            <TooltipButton tooltip="橡皮擦" className={getEditorToolButtonClass(tool === 'eraser')} disabled={!isReady || isSaving} onClick={() => setTool('eraser')}>
+            <TooltipButton tooltip={t('橡皮擦', 'Eraser')} className={getEditorToolButtonClass(tool === 'eraser')} disabled={!isReady || isSaving} onClick={() => setTool('eraser')}>
               <EraserIcon />
             </TooltipButton>
           </>
         }
         right={
           <>
-            <TooltipButton tooltip="撤销" className={EDITOR_ICON_BUTTON_CLASS} disabled={!canUndo} onClick={handleUndo}>
+            <TooltipButton tooltip={t('撤销', 'Undo')} className={EDITOR_ICON_BUTTON_CLASS} disabled={!canUndo} onClick={handleUndo}>
               <UndoIcon />
             </TooltipButton>
-            <TooltipButton tooltip="重做" className={EDITOR_ICON_BUTTON_CLASS} disabled={!canRedo} onClick={handleRedo}>
+            <TooltipButton tooltip={t('重做', 'Redo')} className={EDITOR_ICON_BUTTON_CLASS} disabled={!canRedo} onClick={handleRedo}>
               <RedoIcon />
             </TooltipButton>
-            <TooltipButton tooltip="清空遮罩" wrapperClassName="relative hidden sm:inline-flex" className={EDITOR_ICON_BUTTON_CLASS} disabled={!isReady || isSaving} onClick={handleClear}>
+            <TooltipButton tooltip={t('清空遮罩', 'Clear mask')} wrapperClassName="relative hidden sm:inline-flex" className={EDITOR_ICON_BUTTON_CLASS} disabled={!isReady || isSaving} onClick={handleClear}>
               <ClearIcon />
             </TooltipButton>
           </>
@@ -535,7 +536,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
         </div>
         {isLoading && (
           <div className="absolute inset-0 z-20 flex items-center justify-center text-sm text-fg-muted">
-            正在载入图片...
+            {t('正在载入图片...', 'Loading image…')}
           </div>
         )}
 
@@ -543,7 +544,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
           value={brushSize}
           min={8}
           max={220}
-          label="笔刷大小"
+          label={t('笔刷大小', 'Brush size')}
           disabled={!isReady || isSaving}
           onChange={setBrushSize}
           onAdjustStart={() => setIsAdjustingSize(true)}
@@ -556,12 +557,12 @@ function MaskEditor({ imageId }: { imageId: string }) {
       {/* 底部说明与操作 */}
       <div className="flex flex-none items-center justify-between gap-3 px-3 py-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-1.5 pl-1">
-          <span className="text-sm font-semibold text-fg">编辑遮罩</span>
+          <span className="text-sm font-semibold text-fg">{t('编辑遮罩', 'Edit mask')}</span>
           <span className="relative inline-flex" {...infoTooltip.handlers}>
             <button
               type="button"
               className="flex h-7 w-7 items-center justify-center rounded-full text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
-              aria-label="遮罩编辑说明"
+              aria-label={t('遮罩编辑说明', 'About mask editing')}
               onClick={infoTooltip.show}
             >
               <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -569,15 +570,15 @@ function MaskEditor({ imageId }: { imageId: string }) {
               </svg>
             </button>
             <ViewportTooltip visible={infoTooltip.visible} className="w-64">
-              <p>根据官方文档说明，此功能仅基于提示词，无法完全控制模型编辑区域。</p>
-              <p className="mt-1.5">建议附加类似“只编辑遮罩区域”的提示词以提升模型指令遵循程度。</p>
+              <p>{t('根据官方文档说明，此功能仅基于提示词，无法完全控制模型编辑区域。', 'The model uses the mask as guidance and may edit outside the selected area.')}</p>
+              <p className="mt-1.5">{t('建议附加类似“只编辑遮罩区域”的提示词以提升模型指令遵循程度。', 'Try adding “edit only the masked area” to the prompt to help the model follow the mask.')}</p>
             </ViewportTooltip>
           </span>
         </div>
         <div className="flex flex-none items-center gap-2">
           {hasMask && (
             <button onClick={handleRemoveMask} disabled={isSaving} className="flex h-10 items-center rounded-xl bg-fill px-4 text-sm font-medium text-fg-body transition hover:bg-danger-hover hover:text-tone-red disabled:opacity-50">
-              移除遮罩
+              {t('移除遮罩', 'Remove mask')}
             </button>
           )}
           <button
@@ -586,7 +587,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
             className="flex h-10 items-center gap-1.5 rounded-xl btn-primary px-4 text-sm font-medium shadow-sm transition active:bg-blue-700 disabled:opacity-50"
           >
             <CheckIcon />
-            {isSaving ? '保存中...' : '保存'}
+            {isSaving ? t('保存中...', 'Saving…') : t('保存', 'Save')}
           </button>
         </div>
       </div>

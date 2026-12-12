@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 
+import { translateMessage } from '../../lib/i18n'
 import ViewportTooltip from '../ViewportTooltip'
 
 /** 通用悬浮气泡提示 */
@@ -8,7 +9,7 @@ export default function ButtonTooltip({ visible, text }: { visible: boolean; tex
 
   return (
     <ViewportTooltip visible className="z-10 whitespace-nowrap">
-      {text}
+      {typeof text === 'string' ? translateMessage(text) : text}
     </ViewportTooltip>
   )
 }

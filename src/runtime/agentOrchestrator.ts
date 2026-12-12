@@ -19,6 +19,7 @@ import { buildAgentApiInput, buildAgentContinuationInput } from '../lib/agentInp
 import { canonicalizeBatchFunctionCallArguments, countResponseToolCalls, createReadyAgentRecoveredToolState, getAgentRecoveredFailureError, getAgentRecoveredToolCallCount, mergeResponseOutputItems, scrubResponseOutputForDeletedAgentTasks } from '../lib/agentResponseState'
 import { validateMaskMatchesImage } from '../lib/canvasImage'
 import { storeImage } from '../lib/db'
+import { t, translateMessage } from '../lib/i18n'
 import { cacheImage, ensureImageCached } from '../lib/imageCache'
 import { agentDraftKey, clearInputDraftState, isAgentEditComposerCurrent, syncActiveInputDraft } from '../lib/inputDraftState'
 import { persistTaskInputImages } from '../lib/inputImages'
@@ -63,13 +64,13 @@ export function stopAgentResponse(conversationId = useStore.getState().activeAge
   if (controller) {
     controller.abort()
     if (markAgentRoundStopped(conversationId, runningRound.id)) {
-      useStore.getState().showToast('已停止生成', 'info')
+      useStore.getState().showToast(t('已停止生成', 'Generation stopped'), 'info')
     }
     return
   }
 
   markAgentRoundStopped(conversationId, runningRound.id)
-  useStore.getState().showToast('已停止生成', 'info')
+  useStore.getState().showToast(t('已停止生成', 'Generation stopped'), 'info')
 }
 
 export async function continueRecoveredAgentRound(taskId: string) {
@@ -97,7 +98,7 @@ export async function continueRecoveredAgentRound(taskId: string) {
             : currentRound,
         ),
       }))
-      if (!isConversationHiddenByPrivacyMode(conversation.id)) showTaskCompletionNotification('Agent 回复失败', '请回到应用查看详情。', 'task-failure')
+      if (!isConversationHiddenByPrivacyMode(conversation.id)) showTaskCompletionNotification(t('Agent 回复失败', 'Agent reply failed'), t('请回到应用查看详情。', 'Open the app for details.'), 'task-failure')
     }
 
     const roundTasks = latestState.tasks.filter((item) => item.agentRoundId === round.id && item.agentConversationId === conversation.id)
@@ -216,7 +217,7 @@ export async function editAgentRoundMessage(conversationId: string, round: Agent
     console.warn('读取待编辑消息的附件失败', err)
     const latest = useStore.getState()
     if (pendingAgentEdit === request && isAgentEditComposerCurrent(initial, latest)) {
-      latest.showToast(err instanceof Error ? err.message : '读取消息图片失败，请重新编辑', 'error')
+      latest.showToast(err instanceof Error ? err.message : t('读取消息图片失败，请重新编辑', 'Could not load images for this message. Try editing it again.'), 'error')
     }
   } finally {
     if (pendingAgentEdit === request) pendingAgentEdit = null
@@ -225,13 +226,13 @@ export async function editAgentRoundMessage(conversationId: string, round: Agent
 
 function getAgentRequestProfiles(state: ReturnType<typeof useStore.getState>) {
   if (state.batchProgress) {
-    state.showToast('画廊批量任务进行中，请等待完成或回到画廊停止后再提交', 'error')
+    state.showToast(t('画廊批量任务进行中，请等待完成或回到画廊停止后再提交', 'Wait for the Gallery batch to finish or stop it in Gallery before submitting'), 'error')
     return
   }
   const normalizedSettings = normalizeSettings(state.settings)
   const error = getAgentProfileValidationError(normalizedSettings)
   if (error) {
-    state.showToast(`请先完善 Agent API 配置：${error.message}`, 'error')
+    state.showToast(t('请先完善 Agent API 配置：{0}', 'Complete the Agent API configuration first: {0}', translateMessage(error.message)), 'error')
     state.setShowSettings(true, normalizedSettings.agentApiConfigMode === 'off' ? 'api' : 'agent')
     return
   }
@@ -246,7 +247,7 @@ export async function submitAgentMessage() {
   const state = useStore.getState()
   const { prompt, inputImages, maskDraft, params, showToast } = state
   if (pendingAgentEdit && isAgentEditComposerCurrent(pendingAgentEdit.initial, state)) {
-    showToast('正在读取待编辑消息的图片，请稍候', 'info')
+    showToast(t('正在读取待编辑消息的图片，请稍候', 'Loading images for this message…'), 'info')
     return
   }
   const profiles = getAgentRequestProfiles(state)
@@ -260,13 +261,13 @@ export async function submitAgentMessage() {
 
   const trimmedPrompt = prompt.trim()
   if (!trimmedPrompt) {
-    showToast('请输入消息', 'error')
+    showToast(t('请输入消息', 'Enter a message'), 'error')
     return
   }
 
   const conversation = getActiveAgentConversation()
   if (isConversationPreparing(conversation.id) || conversation.rounds.some((round) => round.status === 'running')) {
-    showToast('请等待生成完成，或先停止生成', 'info')
+    showToast(t('请等待生成完成，或先停止生成', 'Wait for generation to finish or stop it first'), 'info')
     return
   }
 
@@ -380,12 +381,12 @@ export async function retryAgentMessage(conversationId: string, roundId: string,
     ? conversation?.messages.find((message) => message.id === sourceRound.userMessageId) ?? null
     : null
   if (!conversation || !sourceRound || !sourceUserMessage) {
-    showToast('找不到要重新生成的 Agent 消息', 'error')
+    showToast(t('找不到要重新生成的 Agent 消息', 'Could not find the Agent message to regenerate'), 'error')
     return
   }
 
   if (isConversationPreparing(conversation.id) || conversation.rounds.some((round) => round.status === 'running')) {
-    showToast('请等待生成完成，或先停止生成', 'info')
+    showToast(t('请等待生成完成，或先停止生成', 'Wait for generation to finish or stop it first'), 'info')
     return
   }
 
@@ -1064,10 +1065,16 @@ function finishAgentRound(ctx: RoundContext, tasks: TaskManager) {
 
   if (!isConversationHiddenByPrivacyMode(conversationId)) {
     const failed = !generated && hasGenerationError
-    const title = failed ? 'Agent 图像生成失败' : generated ? 'Agent 已生成图片' : 'Agent 已回复'
-    const message = generated && hasGenerationError ? '部分失败' : missingDownloads ? '图片未全部下载' : ''
-    useStore.getState().showToast(message ? `${title}，${message}` : title, failed ? 'error' : message ? 'warning' : 'success')
-    showTaskCompletionNotification(title, generated ? `共生成 ${generated} 张图片${message ? `，${message}` : ''}。` : 'Agent 回复已结束。')
+    const title = failed
+      ? t('Agent 图像生成失败', 'Agent image generation failed')
+      : generated ? t('Agent 已生成图片', 'Agent generated images') : t('Agent 已回复', 'Agent replied')
+    const message = generated && hasGenerationError
+      ? t('部分失败', 'Some images failed')
+      : missingDownloads ? t('图片未全部下载', 'Some images could not be downloaded') : ''
+    useStore.getState().showToast(message ? t('{0}，{1}', '{0}. {1}', title, message) : title, failed ? 'error' : message ? 'warning' : 'success')
+    const count = t('共生成 {0} 张图片', generated === 1 ? 'Generated {0} image' : 'Generated {0} images', generated)
+    const body = message ? t('{0}，{1}。', '{0}. {1}.', count, message) : t('{0}。', '{0}.', count)
+    showTaskCompletionNotification(title, generated ? body : t('Agent 回复已结束。', 'Agent reply complete.'))
   }
 }
 
@@ -1075,7 +1082,7 @@ function handleRoundError(req: RoundRequest, err: unknown) {
   const { conversationId, roundId, controller, activeProfile, requestSettings, startedAt } = req
   if (controller.signal.aborted) {
     if (markAgentRoundStopped(conversationId, roundId)) {
-      useStore.getState().showToast('已停止生成', 'info')
+      useStore.getState().showToast(t('已停止生成', 'Generation stopped'), 'info')
     }
     return
   }
@@ -1128,8 +1135,8 @@ function handleRoundError(req: RoundRequest, err: unknown) {
     }
   })
   if (!isConversationHiddenByPrivacyMode(conversationId)) {
-    useStore.getState().showToast(`Agent 请求失败：${message}`, 'error')
-    showTaskCompletionNotification('Agent 回复失败', '请回到应用查看详情。', 'task-failure')
+    useStore.getState().showToast(t('Agent 请求失败：{0}', 'Agent request failed: {0}', translateMessage(message)), 'error')
+    showTaskCompletionNotification(t('Agent 回复失败', 'Agent reply failed'), t('请回到应用查看详情。', 'Open the app for details.'), 'task-failure')
   }
 }
 

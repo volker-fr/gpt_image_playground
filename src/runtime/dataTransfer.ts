@@ -10,7 +10,8 @@ import {
   getAllTasks, clearTasks as dbClearTasks, getAllAgentConversations, getImage, getAllImageIds,
   putImage, putImageThumbnail, clearImages, storeImage,
 } from '../lib/db'
-import { createErrorDialog } from '../lib/errorDialog'
+import { t } from '../lib/i18n'
+import { createSettingsErrorDialog, translateSettingsMessage } from '../lib/settingsMessages'
 import { isHttpUrl } from '../providers/imagePipeline'
 import { toApiInputImageDataUrl } from '../lib/canvasImage'
 import { blobToDataUrl, fileToDataUrl } from '../lib/dataUrl'
@@ -211,7 +212,7 @@ export async function initStore(applyPresetSettings?: () => Promise<void>) {
     })
   }
 
-  if (draftImageReadFailed) useStore.getState().showToast('部分草稿参考图读取失败，请刷新重试', 'error')
+  if (draftImageReadFailed) useStore.getState().showToast(t('部分草稿参考图读取失败，请刷新重试', 'Could not load some draft reference images. Refresh and try again.'), 'error')
 
   // 启动时只枚举 ID，逐张清理未被引用的孤立图片。
   await deleteUnreferencedImageIds(imageIds, {
@@ -290,10 +291,10 @@ export async function clearData(
       await resetLocalSyncBaseline({ clearTasks: options.clearTasks, clearConfig: options.clearConfig })
     }
 
-    showToast('所选数据已清空', 'success')
+    showToast(t('所选数据已清空', 'Selected data cleared'), 'success')
     return true
   }, () => {
-    useStore.getState().showToast('正在进行数据操作，请稍后再试', 'error')
+    useStore.getState().showToast(t('正在进行数据操作，请稍后再试', 'Another data operation is in progress. Try again shortly.'), 'error')
     return false
   })
 }
@@ -381,22 +382,22 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
         if (partNumber < plan.length) await new Promise((resolve) => setTimeout(resolve, 150))
       }
       const msg = dir
-        ? `已导出 ${plan.length} 个 ZIP 到 ${dir.path}`
-        : plan.length > 1 ? `正在下载 ${plan.length} 个 ZIP，如被浏览器拦截，请允许多文件下载` : isTauri ? `已导出到 ${savedPath}` : '数据已导出'
+        ? t('已导出 {0} 个 ZIP 到 {1}', 'Exported {0} ZIP files to {1}', plan.length, dir.path)
+        : plan.length > 1 ? t('正在下载 {0} 个 ZIP，如被浏览器拦截，请允许多文件下载', 'Downloading {0} ZIP files. If blocked, allow multiple downloads in your browser.', plan.length) : isTauri ? t('已导出到 {0}', 'Exported to {0}', savedPath) : t('数据已导出', 'Data exported')
       useStore.getState().showToast(msg, 'success')
     } catch (e) {
       if (signal.aborted) {
-        useStore.getState().showToast(savedParts ? `已取消导出，已${isTauri ? '保存' : '下载'}的 ${savedParts} 个分卷不完整，可以删除` : '已取消导出', 'info')
+        useStore.getState().showToast(savedParts ? t(`已取消导出，已${isTauri ? '保存' : '下载'}的 {0} 个分卷不完整，可以删除`, 'Export canceled. You can delete the {0} incomplete backup parts.', savedParts) : t('已取消导出', 'Export canceled'), 'info')
         return
       }
       console.error('exportData failed', e)
       const detail = e instanceof Error ? e.message.trim() : String(e).trim()
-      useStore.getState().showToast(detail ? `导出失败，${detail}` : '导出失败', 'error')
+      useStore.getState().showToast(detail ? t('导出失败，{0}', 'Export failed: {0}', translateSettingsMessage(detail)) : t('导出失败', 'Export failed'), 'error')
     } finally {
       endDataProgress()
     }
   }, () => {
-    useStore.getState().showToast('正在进行数据操作，请稍后再试', 'error')
+    useStore.getState().showToast(t('正在进行数据操作，请稍后再试', 'Another data operation is in progress. Try again shortly.'), 'error')
   })
 }
 
@@ -478,7 +479,7 @@ export async function setPresetImportedSettings(
       })
     } catch (err) {
       console.warn('保存配置迁移后的历史记录失败', err)
-      useStore.getState().showToast('历史配置引用将在下次启动时重新保存', 'warning')
+      useStore.getState().showToast(t('历史配置引用将在下次启动时重新保存', 'Historical configuration references will be saved on the next launch'), 'warning')
     }
   }
 }
@@ -672,28 +673,28 @@ export async function importData(
         current.setSettings(settings)
       }
 
-      let msg = '导入完成'
+      let msg = t('导入完成', 'Import complete')
       if (options.importTasks && hasTaskData) {
-        msg = `已导入 ${importedTasks.length} 个任务`
+        msg = t('已导入 {0} 个任务', 'Tasks imported: {0}', importedTasks.length)
       } else if (settingsManifests.length) {
-        msg = '配置已导入'
+        msg = t('配置已导入', 'Configuration imported')
       }
 
       useStore.getState().showToast(msg, 'success')
       return true
     } catch (e) {
       if (signal.aborted) {
-        useStore.getState().showToast('已取消导入', 'info')
+        useStore.getState().showToast(t('已取消导入', 'Import canceled'), 'info')
         return false
       }
       if (e instanceof ToastError) {
-        useStore.getState().showToast(e.message, 'error')
+        useStore.getState().showToast(translateSettingsMessage(e.message), 'error')
         return false
       }
       console.error('importData failed', e)
-      const dialog = createErrorDialog('备份导入失败', e)
+      const dialog = createSettingsErrorDialog(t('备份导入失败', 'Backup import failed'), e)
       if (options.importConfig && e instanceof SettingsConflictError) {
-        dialog.message += '\n\n取消勾选「导入配置」后，仍可单独导入任务和图片。'
+        dialog.message += '\n\n' + t('取消勾选「导入配置」后，仍可单独导入任务和图片。', 'Clear Include configurations to import tasks and images only.')
       }
       useStore.getState().setConfirmDialog(dialog)
       return false
@@ -701,7 +702,7 @@ export async function importData(
       endDataProgress()
     }
   }, () => {
-    useStore.getState().showToast('正在进行数据操作，请稍后再试', 'error')
+    useStore.getState().showToast(t('正在进行数据操作，请稍后再试', 'Another data operation is in progress. Try again shortly.'), 'error')
     return false
   })
 }

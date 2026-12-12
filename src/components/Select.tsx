@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, type CSSProperties, type ReactNode } from 'react'
 import { DEFAULT_DROPDOWN_MAX_HEIGHT, DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownSpace } from '../lib/dropdown'
+import { t, translateMessage } from '../lib/i18n'
 import { useTooltip } from '../hooks/useTooltip'
 import { useLongPress } from '../hooks/useLongPress'
 import { useVerticalDragReorder } from '../hooks/useVerticalDragReorder'
@@ -206,14 +207,14 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                       onDismiss={() => setHoveredOptionTooltip((curr) => curr === option.value ? null : curr)}
                       className="max-w-[300px] break-words whitespace-pre-wrap"
                     >
-                      {option.disabledReason ?? option.label}
+                      {option.disabledReason ? translateMessage(option.disabledReason) : option.label}
                     </ViewportTooltip>
                   )}
                   <div className="flex min-w-0 flex-1 items-center gap-2 pr-2">
                     {option.draggable && (
                       <div
                         {...reorder.getHandleProps(optionId)}
-                        aria-label="拖拽排序"
+                        aria-label={t('拖拽排序', 'Drag to reorder')}
                         className="flex cursor-grab active:cursor-grabbing items-center justify-center text-fg-faint opacity-60 transition-opacity hover:opacity-100 touch-none select-none"
                       >
                         <DragHandleIcon className="h-3.5 w-3.5" />
@@ -229,7 +230,7 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                       {option.actions.map((action) => (
                         <TooltipButton
                           key={action.label}
-                          tooltip={action.label}
+                          tooltip={action.label === '编辑' ? t('编辑', 'Edit') : action.label === '删除' ? t('删除', 'Delete') : action.label}
                           stopPropagation
                           onClick={(event) => {
                             event.preventDefault()

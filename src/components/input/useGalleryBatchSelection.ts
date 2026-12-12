@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react'
+import { t } from '../../lib/i18n'
 import { deleteFavoriteCollection, removeMultipleTasks, taskMatchesFilterStatus, taskMatchesSearchQuery, useStore } from '../../store'
 import { ALL_FAVORITES_COLLECTION_ID, getTaskFavoriteCollectionIds } from '../../lib/favoriteState'
 import { useVisibleTasks } from '../../hooks/usePrivacyMode'
@@ -43,11 +44,12 @@ export function useGalleryBatchSelection() {
 
   const inCollectionOverview = filterFavorite && !activeFavoriteCollectionId
 
+  const allFavoritesName = t('全部', 'All')
   const favoriteCollectionCards = useMemo(() => {
     return [
       {
         id: ALL_FAVORITES_COLLECTION_ID,
-        name: '全部',
+        name: allFavoritesName,
         tasks: getCollectionTasks(ALL_FAVORITES_COLLECTION_ID, tasks, defaultFavoriteCollectionId),
       },
       ...favoriteCollections.map((collection) => ({
@@ -57,7 +59,7 @@ export function useGalleryBatchSelection() {
         tasks: getCollectionTasks(collection.id, tasks, defaultFavoriteCollectionId),
       })),
     ]
-  }, [defaultFavoriteCollectionId, favoriteCollections, tasks])
+  }, [allFavoritesName, defaultFavoriteCollectionId, favoriteCollections, tasks])
 
   const filteredFavoriteCollectionCards = useMemo(() => {
     if (!searchQuery.trim()) return favoriteCollectionCards
@@ -103,8 +105,8 @@ export function useGalleryBatchSelection() {
 
   const handleDeleteSelected = useCallback(() => {
     setConfirmDialog({
-      title: '批量删除',
-      message: `确定要删除选中的 ${selectedTaskIds.length} 个任务吗？`,
+      title: t('批量删除', 'Delete tasks'),
+      message: t('确定要删除选中的 {0} 个任务吗？', 'Delete the selected tasks ({0})?', selectedTaskIds.length),
       action: () => {
         removeMultipleTasks(selectedTaskIds)
       },
@@ -115,7 +117,7 @@ export function useGalleryBatchSelection() {
     const selectedTasks = tasks.filter((t) => selectedTaskIds.includes(t.id))
     const imageIds = selectedTasks.flatMap((t) => t.outputImages || [])
     if (imageIds.length === 0) {
-      showToast('选中的任务没有图片', 'info')
+      showToast(t('选中的任务没有图片', 'The selected tasks have no images'), 'info')
       return
     }
 
@@ -170,14 +172,14 @@ export function useGalleryBatchSelection() {
       }
 
       if (successCount === 0 && failCount === 0) {
-        showToast('选中的收藏夹没有图片', 'info')
+        showToast(t('选中的收藏夹没有图片', 'The selected collections have no images'), 'info')
       } else {
         notifyDownloadResult(
           { successCount, failCount, location, error },
           showToast,
           useZipDownload && downloadedCollectionCount > 1
-            ? `下载成功：${downloadedCollectionCount} 个压缩包，${successCount} 张图片`
-            : `下载成功：${successCount} 张图片`,
+            ? t('下载成功：{0} 个压缩包，{1} 张图片', 'Downloaded {0} ZIP file(s) with {1} image(s)', downloadedCollectionCount, successCount)
+            : t('下载成功：{0} 张图片', 'Downloaded images: {0}', successCount),
         )
       }
     } catch (err) {
@@ -191,11 +193,11 @@ export function useGalleryBatchSelection() {
     const selectedIdSet = new Set(selectedFavoriteCollectionIds)
     const selectedCollections = favoriteCollections.filter((collection) => selectedIdSet.has(collection.id))
     if (selectedCollections.length === 0) {
-      showToast('没有可删除的收藏夹', 'info')
+      showToast(t('没有可删除的收藏夹', 'No collections can be deleted'), 'info')
       return
     }
     if (favoriteCollections.length - selectedCollections.length < 1) {
-      showToast('至少保留一个收藏夹', 'error')
+      showToast(t('至少保留一个收藏夹', 'Keep at least one collection'), 'error')
       return
     }
 
@@ -206,11 +208,11 @@ export function useGalleryBatchSelection() {
         .flatMap((task) => task.outputImages || []),
     ).size
     setConfirmDialog({
-      title: '批量删除收藏夹',
-      message: `确定要删除选中的 ${selectedCollections.length} 个收藏夹吗？`,
+      title: t('批量删除收藏夹', 'Delete collections'),
+      message: t('确定要删除选中的 {0} 个收藏夹吗？', 'Delete the selected collections ({0})?', selectedCollections.length),
       checkbox: imageCount > 0
         ? {
-            label: `同时删除收藏夹中的图片（${imageCount} 张）`,
+            label: t('同时删除收藏夹中的图片（{0} 张）', 'Also delete the images in these collections ({0})', imageCount),
             tone: 'danger',
           }
         : undefined,

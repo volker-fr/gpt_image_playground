@@ -5,13 +5,7 @@ import { cancelDataProgress, useDataProgress } from '../lib/dataProgress'
 import { formatBytes } from '../lib/formatBytes'
 import { isTauri } from '../lib/platform'
 import { useStore } from '../store'
-
-const UNIT_LABELS = { image: '张图片', file: '个文件' }
-const MODE_TITLES = {
-  export: '正在导出数据',
-  import: '正在导入数据',
-  sync: '正在同步数据',
-} as const
+import { t, translateMessage } from '../lib/i18n'
 
 const noop = () => {}
 
@@ -71,14 +65,21 @@ export default function DataProgressDialog() {
   }, [active, immediate])
 
   if (!progress || !visible) return null
+  const unitLabels = { image: t('张图片', 'images'), file: t('个文件', 'files') }
+  const modeTitles = {
+    export: t('正在导出数据', 'Exporting data'),
+    import: t('正在导入数据', 'Importing data'),
+    sync: t('正在同步数据', 'Syncing data'),
+  } as const
   const percent = progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null
   const count = !progress.unit || !progress.total
     ? ''
     : progress.unit === 'byte'
       ? `${formatBytes(progress.done)} / ${formatBytes(progress.total)}`
-      : `已处理 ${progress.done} / ${progress.total} ${UNIT_LABELS[progress.unit]}`
+      : t('已处理 {0} / {1} {2}', 'Processed {0} of {1} {2}', progress.done, progress.total, unitLabels[progress.unit])
 
-  const title = progress.title ?? MODE_TITLES[progress.mode]
+  const title = progress.title ? translateMessage(progress.title) : modeTitles[progress.mode]
+  const stage = translateMessage(progress.stage)
   const content = (
     <div data-no-drag-select className="modal-shell z-[105]">
       <div className="modal-backdrop" />
@@ -93,12 +94,12 @@ export default function DataProgressDialog() {
           {title}
         </h3>
         <div className="mb-3 flex items-baseline justify-between gap-3 text-sm text-fg-muted">
-          <span className="min-w-0">{progress.stage}</span>
+          <span className="min-w-0">{stage}</span>
           {percent !== null && <span className="shrink-0 tabular-nums">{percent}%</span>}
         </div>
         <div
           role="progressbar"
-          aria-label={progress.stage}
+          aria-label={stage}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent ?? undefined}
@@ -110,7 +111,7 @@ export default function DataProgressDialog() {
         </div>
         <p className="mt-2 min-h-[1rem] text-xs tabular-nums text-fg-faint">{count}</p>
         {(progress.mode === 'import' || progress.mode === 'sync') && !progress.cancelable && (
-          <p className="mt-3 text-xs leading-relaxed text-fg-muted">正在写入，请勿关闭{isTauri ? '应用' : '页面'}。</p>
+          <p className="mt-3 text-xs leading-relaxed text-fg-muted">{isTauri ? t('正在写入，请勿关闭应用。', 'Saving. Keep the app open.') : t('正在写入，请勿关闭页面。', 'Saving. Keep this tab open.')}</p>
         )}
         {progress.cancelable && (
           <button
@@ -123,7 +124,7 @@ export default function DataProgressDialog() {
             disabled={canceling}
             className="btn-secondary mt-5 w-full rounded-xl py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {canceling ? '正在取消…' : '取消'}
+            {canceling ? t('正在取消…', 'Canceling…') : t('取消', 'Cancel')}
           </button>
         )}
       </div>

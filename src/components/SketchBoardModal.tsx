@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { flushSync } from 'react-dom'
+import { t } from '../lib/i18n'
 import type { SketchBoardRequest } from '../types'
 import { useStore } from '../store'
 import { canvasToBlob, loadImage } from '../lib/canvasImage'
@@ -97,19 +98,19 @@ type Gesture =
       offset: SketchPoint
     }
 
-const PALETTE = [
-  { value: '#6b7280', label: '灰色' },
-  { value: '#92400e', label: '棕色' },
-  { value: '#dc2626', label: '红色' },
-  { value: '#f97316', label: '橙色' },
-  { value: '#f59e0b', label: '琥珀色' },
-  { value: '#16a34a', label: '绿色' },
-  { value: '#0d9488', label: '青绿色' },
-  { value: '#06b6d4', label: '青色' },
-  { value: '#2563eb', label: '蓝色' },
-  { value: '#4f46e5', label: '靛蓝色' },
-  { value: '#9333ea', label: '紫色' },
-  { value: '#db2777', label: '粉色' },
+const PALETTE: { value: string; label: [string, string] }[] = [
+  { value: '#6b7280', label: ['灰色', 'Gray'] },
+  { value: '#92400e', label: ['棕色', 'Brown'] },
+  { value: '#dc2626', label: ['红色', 'Red'] },
+  { value: '#f97316', label: ['橙色', 'Orange'] },
+  { value: '#f59e0b', label: ['琥珀色', 'Amber'] },
+  { value: '#16a34a', label: ['绿色', 'Green'] },
+  { value: '#0d9488', label: ['青绿色', 'Teal'] },
+  { value: '#06b6d4', label: ['青色', 'Cyan'] },
+  { value: '#2563eb', label: ['蓝色', 'Blue'] },
+  { value: '#4f46e5', label: ['靛蓝色', 'Indigo'] },
+  { value: '#9333ea', label: ['紫色', 'Purple'] },
+  { value: '#db2777', label: ['粉色', 'Pink'] },
 ]
 const MAX_HISTORY = 100
 const HANDLE_CURSORS: Record<SketchHandle, string> = {
@@ -122,15 +123,15 @@ const HANDLE_CURSORS: Record<SketchHandle, string> = {
   e: 'ew-resize',
   w: 'ew-resize',
 }
-const SHAPE_LABELS: Record<SketchShapeKind, string> = {
-  line: '直线',
-  arrow: '箭头',
-  rect: '矩形',
-  ellipse: '椭圆',
-  triangle: '三角形',
-  diamond: '菱形',
-  star: '星形',
-  heart: '心形',
+const SHAPE_LABELS: Record<SketchShapeKind, [string, string]> = {
+  line: ['直线', 'Line'],
+  arrow: ['箭头', 'Arrow'],
+  rect: ['矩形', 'Rectangle'],
+  ellipse: ['椭圆', 'Ellipse'],
+  triangle: ['三角形', 'Triangle'],
+  diamond: ['菱形', 'Diamond'],
+  star: ['星形', 'Star'],
+  heart: ['心形', 'Heart'],
 }
 
 function ShapeIcon({ shape }: { shape: SketchShapeKind }) {
@@ -260,9 +261,9 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
       return
     }
     setConfirmDialog({
-      title: '关闭画板',
-      message: '当前草图尚未保存，确定要放弃吗？',
-      confirmText: '放弃',
+      title: t('关闭画板', 'Close sketch board'),
+      message: t('当前草图尚未保存，确定要放弃吗？', 'Discard the unsaved sketch?'),
+      confirmText: t('放弃', 'Discard'),
       tone: 'danger',
       action: closeNow,
     })
@@ -282,7 +283,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
       })
       .catch((err) => {
         if (cancelled) return
-        showToast(`底图加载失败：${err instanceof Error ? err.message : String(err)}`, 'error')
+        showToast(t('底图加载失败：{0}', 'Could not load the base image: {0}', err instanceof Error ? err.message : String(err)), 'error')
         setSketchBoard(null)
       })
     return () => {
@@ -298,7 +299,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
       .then((image) => {
         if (!cancelled) setMarkupImage(image)
       })
-      .catch((err) => console.warn('标注层加载失败', err))
+      .catch((err) => console.warn(t('标注层加载失败', 'Could not load annotations'), err))
     return () => {
       cancelled = true
     }
@@ -840,7 +841,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
 
     if (replaceIdx >= 0 && elements.length === 0 && !markupCleared) {
       saveComments(replaceIdx)
-      showToast('评论已更新', 'success')
+      showToast(t('评论已更新', 'Comments updated'), 'success')
       closeNow()
       return
     }
@@ -869,11 +870,11 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
         }
         useStore.getState().setInputImageMarkup(replaceImageId, markupImageId)
         if (commentsChanged) saveComments(replaceIdx)
-        showToast(markupImageId ? '标注已保存，原图保持不变' : '标注已清除', 'success')
+        showToast(markupImageId ? t('标注已保存，原图保持不变', 'Annotations saved. The original image is unchanged.') : t('标注已清除', 'Annotations cleared'), 'success')
         closeNow()
       } catch (err) {
         console.error(err)
-        showToast(`标注保存失败：${err instanceof Error ? err.message : String(err)}`, 'error')
+        showToast(t('标注保存失败：{0}', 'Could not save annotations: {0}', err instanceof Error ? err.message : String(err)), 'error')
         setIsSaving(false)
       }
       return
@@ -903,7 +904,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
       const existingIdx = useStore.getState().inputImages.findIndex((img) => img.id === id)
       if (existingIdx >= 0 && existingIdx !== replaceIdx) {
         if (commentData.length) saveComments(existingIdx, true)
-        showToast(commentData.length ? `参考图中已有相同的图片，评论已合并到图${existingIdx + 1}` : '参考图中已有相同的图片', 'info')
+        showToast(commentData.length ? t('参考图中已有相同的图片，评论已合并到图{0}', 'This image is already a reference. Comments were merged into image {0}.', existingIdx + 1) : t('参考图中已有相同的图片', 'This image is already a reference'), 'info')
         closeNow()
         return
       }
@@ -913,16 +914,16 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
         } else {
           useStore.getState().replaceInputImage(replaceIdx, { id, dataUrl })
         }
-        showToast('参考图已更新', 'success')
+        showToast(t('参考图已更新', 'Reference image updated'), 'success')
       } else {
         useStore.getState().addInputImage({ id, dataUrl })
-        showToast('草图已添加到参考图', 'success')
+        showToast(t('草图已添加到参考图', 'Sketch added to reference images'), 'success')
       }
       if (commentsChanged) saveComments(useStore.getState().inputImages.findIndex((img) => img.id === id))
       closeNow()
     } catch (err) {
       console.error(err)
-      showToast(`草图保存失败：${err instanceof Error ? err.message : String(err)}`, 'error')
+      showToast(t('草图保存失败：{0}', 'Could not save the sketch: {0}', err instanceof Error ? err.message : String(err)), 'error')
       setIsSaving(false)
     }
   }
@@ -966,28 +967,28 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
     <EditorShell onBackdropClick={close}>
       <EditorTopBar
         left={
-          <TooltipButton tooltip="关闭" className={EDITOR_ICON_BUTTON_CLASS} disabled={isSaving} onClick={close}>
+          <TooltipButton tooltip={t('关闭', 'Close')} className={EDITOR_ICON_BUTTON_CLASS} disabled={isSaving} onClick={close}>
             <CloseIcon className="h-5 w-5" />
           </TooltipButton>
         }
         center={
           <>
-            <TooltipButton tooltip="选择" className={getEditorToolButtonClass(tool === 'select')} disabled={!isReady} onClick={() => selectTool('select')}>
+            <TooltipButton tooltip={t('选择', 'Select')} className={getEditorToolButtonClass(tool === 'select')} disabled={!isReady} onClick={() => selectTool('select')}>
               <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
                 <path d="M5 4.5 19 11l-6.2 1.8L10 19z" />
               </svg>
             </TooltipButton>
-            <TooltipButton tooltip="画笔" className={getEditorToolButtonClass(tool === 'pen')} disabled={!isReady} onClick={() => selectTool('pen')}>
+            <TooltipButton tooltip={t('画笔', 'Brush')} className={getEditorToolButtonClass(tool === 'pen')} disabled={!isReady} onClick={() => selectTool('pen')}>
               <PenIcon />
             </TooltipButton>
-            <TooltipButton tooltip="文字" className={getEditorToolButtonClass(tool === 'text')} disabled={!isReady} onClick={() => selectTool('text')}>
+            <TooltipButton tooltip={t('文字', 'Text')} className={getEditorToolButtonClass(tool === 'text')} disabled={!isReady} onClick={() => selectTool('text')}>
               <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
                 <path d="M5 7V4.5h14V7M12 4.5v15M9 19.5h6" />
               </svg>
             </TooltipButton>
             <div ref={shapeMenuRef} className="relative inline-flex">
               <TooltipButton
-                tooltip={`图形：${SHAPE_LABELS[shape]}`}
+                tooltip={t('图形：{0}', 'Shape: {0}', t(...SHAPE_LABELS[shape]))}
                 className={getEditorToolButtonClass(tool === 'shape')}
                 disabled={!isReady}
                 onClick={() => {
@@ -1008,7 +1009,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
                   {SKETCH_SHAPES.map((item) => (
                     <TooltipButton
                       key={item}
-                      tooltip={SHAPE_LABELS[item]}
+                      tooltip={t(...SHAPE_LABELS[item])}
                       className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
                         tool === 'shape' && shape === item
                           ? 'bg-tint-blue text-tone-blue'
@@ -1025,10 +1026,10 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
                 </div>
               )}
             </div>
-            <TooltipButton tooltip="橡皮擦" className={getEditorToolButtonClass(tool === 'eraser')} disabled={!isReady} onClick={() => selectTool('eraser')}>
+            <TooltipButton tooltip={t('橡皮擦', 'Eraser')} className={getEditorToolButtonClass(tool === 'eraser')} disabled={!isReady} onClick={() => selectTool('eraser')}>
               <EraserIcon />
             </TooltipButton>
-            <TooltipButton tooltip="评论" className={getEditorToolButtonClass(tool === 'comment')} disabled={!isReady} onClick={() => selectTool('comment')}>
+            <TooltipButton tooltip={t('评论', 'Comment')} className={getEditorToolButtonClass(tool === 'comment')} disabled={!isReady} onClick={() => selectTool('comment')}>
               <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
                 <path d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5v8.5a1.5 1.5 0 0 1-1.5 1.5H12l-4.5 3.5v-3.5h-2A1.5 1.5 0 0 1 4 15V6.5A1.5 1.5 0 0 1 5.5 5zM8.5 9.5h7M8.5 12.5h4" />
               </svg>
@@ -1037,13 +1038,13 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
         }
         right={
           <>
-            <TooltipButton tooltip="撤销" className={EDITOR_ICON_BUTTON_CLASS} disabled={!canUndo} onClick={undo}>
+            <TooltipButton tooltip={t('撤销', 'Undo')} className={EDITOR_ICON_BUTTON_CLASS} disabled={!canUndo} onClick={undo}>
               <UndoIcon />
             </TooltipButton>
-            <TooltipButton tooltip="重做" className={EDITOR_ICON_BUTTON_CLASS} disabled={!canRedo} onClick={redo}>
+            <TooltipButton tooltip={t('重做', 'Redo')} className={EDITOR_ICON_BUTTON_CLASS} disabled={!canRedo} onClick={redo}>
               <RedoIcon />
             </TooltipButton>
-            <TooltipButton tooltip="清空画布" wrapperClassName="relative hidden sm:inline-flex" className={EDITOR_ICON_BUTTON_CLASS} disabled={(elements.length === 0 && !hasVisibleMarkup) || isSaving} onClick={clearAll}>
+            <TooltipButton tooltip={t('清空画布', 'Clear canvas')} wrapperClassName="relative hidden sm:inline-flex" className={EDITOR_ICON_BUTTON_CLASS} disabled={(elements.length === 0 && !hasVisibleMarkup) || isSaving} onClick={clearAll}>
               <ClearIcon />
             </TooltipButton>
           </>
@@ -1153,7 +1154,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
         </div>
         {!isReady && (
           <div className="absolute inset-0 z-20 flex items-center justify-center text-sm text-fg-muted">
-            正在载入底图...
+            {t('正在载入底图...', 'Loading base image…')}
           </div>
         )}
 
@@ -1161,7 +1162,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
           value={strokeWidth}
           min={SKETCH_MIN_STROKE}
           max={SKETCH_MAX_STROKE}
-          label={tool === 'text' ? '字号' : '粗细'}
+          label={tool === 'text' ? t('字号', 'Font size') : t('粗细', 'Stroke width')}
           displayValue={tool === 'text' ? getSketchFontSize(strokeWidth) : strokeWidth}
           disabled={!isReady}
           onChange={applyStrokeWidth}
@@ -1205,15 +1206,15 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
                 onChange={(e) => previewCustomColor(e.target.value)}
                 onBlur={commitCustomColor}
                 className="absolute inset-0 cursor-pointer opacity-0"
-                aria-label="自定义颜色"
+                aria-label={t('自定义颜色', 'Custom color')}
               />
             </label>
-            <ViewportTooltip visible={customColorTooltip.visible} className="whitespace-nowrap">自定义颜色</ViewportTooltip>
+            <ViewportTooltip visible={customColorTooltip.visible} className="whitespace-nowrap">{t('自定义颜色', 'Custom color')}</ViewportTooltip>
           </span>
-          {[{ value: inkColor, label: isDark ? '白色' : '黑色' }, ...PALETTE].map((item) => (
+          {[{ value: inkColor, label: isDark ? ['白色', 'White'] as const : ['黑色', 'Black'] as const }, ...PALETTE].map((item) => (
             <TooltipButton
               key={item.value}
-              tooltip={item.label}
+              tooltip={t(item.label[0], item.label[1])}
               wrapperClassName="relative inline-flex flex-none"
               className={swatchClass(color === item.value)}
               onClick={() => applyColor(item.value)}
@@ -1228,7 +1229,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
           className="flex h-10 flex-none items-center gap-1.5 rounded-xl btn-primary px-4 text-sm font-medium shadow-sm transition active:bg-blue-700 disabled:opacity-50"
         >
           <CheckIcon />
-          {isSaving ? '保存中...' : '完成'}
+          {isSaving ? t('保存中...', 'Saving…') : t('完成', 'Done')}
         </button>
       </div>
     </EditorShell>

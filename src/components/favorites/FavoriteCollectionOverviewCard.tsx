@@ -6,6 +6,7 @@ import { useSwipeSelect } from '../../hooks/useSwipeSelect'
 import { TooltipButton as FavoriteActionButton } from '../TooltipButton'
 import { CheckIcon, CloseIcon, EditIcon, FavoriteIcon, FolderIcon, TrashIcon } from '../icons'
 import type { CollectionCard } from './favoriteUtils'
+import { t } from '../../lib/i18n'
 
 function CoverThumbnail({ task }: { task?: TaskRecord }) {
   const [src, setSrc] = useState('')
@@ -132,13 +133,13 @@ export function FavoriteCollectionOverviewCard({
                   <span className="truncate">{card.name}</span>
                 )}
               </div>
-              <p className="text-xs text-fg-muted mt-2">{card.tasks.length} 条任务</p>
+              <p className="text-xs text-fg-muted mt-2">{t('{0} 条任务', card.tasks.length === 1 ? '{0} task' : '{0} tasks', card.tasks.length)}</p>
             </div>
             <div className="mt-auto flex items-center justify-end gap-1">
               {!isVirtualAll && card.collection && (
                 <>
                   <FavoriteActionButton
-                    tooltip={isDefault ? '取消默认收藏夹' : '设为默认收藏夹'}
+                    tooltip={isDefault ? t('取消默认收藏夹', 'Clear default collection') : t('设为默认收藏夹', 'Set as default collection')}
                     onClick={(e) => {
                       e.stopPropagation()
                       handleSetDefault(card.collection!)
@@ -149,7 +150,7 @@ export function FavoriteCollectionOverviewCard({
                   </FavoriteActionButton>
                   {editingId === card.id ? (
                     <FavoriteActionButton
-                      tooltip="确认"
+                      tooltip={t('确认', 'Confirm')}
                       onMouseDown={(e) => {
                         e.preventDefault()
                         e.stopPropagation()
@@ -161,7 +162,7 @@ export function FavoriteCollectionOverviewCard({
                     </FavoriteActionButton>
                   ) : (
                     <FavoriteActionButton
-                      tooltip="编辑名称"
+                      tooltip={t('编辑名称', 'Edit name')}
                       onClick={(e) => startRename(e, card.collection!)}
                       className="p-1.5 rounded-md hover:bg-tint-green text-fg-faint hover:text-green-500 transition"
                     >
@@ -169,7 +170,7 @@ export function FavoriteCollectionOverviewCard({
                     </FavoriteActionButton>
                   )}
                   <FavoriteActionButton
-                    tooltip={canDelete ? '删除收藏夹' : '至少保留一个收藏夹'}
+                    tooltip={canDelete ? t('删除收藏夹', 'Delete collection') : t('至少保留一个收藏夹', 'Keep at least one collection')}
                     disabled={!canDelete}
                     onClick={(e) => {
                       e.stopPropagation()

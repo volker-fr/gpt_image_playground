@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { setLanguage } from './i18n'
 import { describeImportLink, getProfileImportBaseUrl, parseImportLink } from './importLink'
 import ImportLinkDiff from '../components/ImportLinkDiff'
 import { createProfileImportUrl } from './profileImportUrl'
@@ -99,6 +100,23 @@ describe('describeImportLink', () => {
     expect(row(desc, title, '模型')).toEqual({ label: '模型', after: { text: 'gpt-image-2' } })
     expect(row(desc, title, 'API Key')).toEqual({ label: 'API Key', after: { text: '链接中的 Key', hint: true } })
     expect(allText(desc)).not.toContain('sk-secret')
+  })
+
+  it('localizes the import preview without revealing the key or changing literal values', () => {
+    setLanguage('en')
+    try {
+      const params = parseImportLink('gpt-image-playground://?apiUrl=https://api.example.com/v1&apiKey=secret-placeholder&model=gpt-image-2&profileName=我的配置')!
+      const desc = describeImportLink(params, current())
+      const title = 'Add configuration “我的配置”'
+
+      expect(desc.summary).toBe('Import links only from sources you trust.')
+      expect(row(desc, title, 'API URL')?.after?.text).toBe('https://api.example.com/v1')
+      expect(row(desc, title, 'Model')?.after?.text).toBe('gpt-image-2')
+      expect(row(desc, title, 'API Key')?.after?.text).toBe('Key from link')
+      expect(allText(desc)).not.toContain('secret-placeholder')
+    } finally {
+      setLanguage('zh-CN')
+    }
   })
 
   it.each([

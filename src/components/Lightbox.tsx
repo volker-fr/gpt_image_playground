@@ -12,6 +12,7 @@ import { getInputImageProfile, getImageEditSupport } from '../domain/image'
 import { CommentPin } from './CommentMarks'
 import MarkupOverlay from './input/markupOverlay'
 import { CloseIcon, EditIcon, RefreshIcon } from './icons'
+import { t } from '../lib/i18n'
 
 const MIN_SCALE = 1
 const MAX_SCALE = 10
@@ -170,7 +171,7 @@ export default function Lightbox() {
     try {
       const image = await createInputImageFromFile(file)
       if (!image) {
-        showToast('请选择有效图片', 'error')
+        showToast(t('请选择有效图片', 'Choose a valid image'), 'error')
         return
       }
 
@@ -178,24 +179,24 @@ export default function Lightbox() {
       const targetIdx = currentImages.findIndex((item) => item.id === targetId)
       if (targetIdx < 0) {
         void deleteImageIfUnreferenced(image.id)
-        showToast('原参考图已不存在', 'error')
+        showToast(t('原参考图已不存在', 'The original reference image is missing'), 'error')
         return
       }
       if (targetId === image.id) {
-        showToast('参考图未变化', 'info')
+        showToast(t('参考图未变化', 'Reference image unchanged'), 'info')
         return
       }
       if (currentImages.some((item, idx) => idx !== targetIdx && item.id === image.id)) {
-        showToast('这张图片已在参考图中', 'info')
+        showToast(t('这张图片已在参考图中', 'This image is already a reference'), 'info')
         return
       }
 
       replaceInputImage(targetIdx, image)
       const nextList = lightboxImageList.map((id) => id === targetId ? image.id : id)
       setLightboxImageId(image.id, nextList, lightboxCommentPrompt, lightboxMarkupIds, lightboxContext)
-      showToast('参考图已替换', 'success')
+      showToast(t('参考图已替换', 'Reference image replaced'), 'success')
     } catch (err) {
-      showToast(`参考图替换失败：${err instanceof Error ? err.message : String(err)}`, 'error')
+      showToast(t('参考图替换失败：{0}', 'Could not replace reference image: {0}', err instanceof Error ? err.message : String(err)), 'error')
     }
   }, [lightboxCommentPrompt, lightboxImageList, lightboxMarkupIds, lightboxContext, replaceInputImage, setLightboxImageId, showToast])
 
@@ -218,7 +219,7 @@ export default function Lightbox() {
     const openMask = () => {
       if (maskDisabledReason) return
       if (maskDraft) {
-        showToast('只能有一张遮罩图，请先移除现有遮罩', 'info')
+        showToast(t('只能有一张遮罩图，请先移除现有遮罩', 'Remove the current mask before adding another'), 'info')
         return
       }
       close()
@@ -238,12 +239,12 @@ export default function Lightbox() {
     }
 
     setConfirmDialog({
-      title: '编辑图片',
-      message: '画板可在图片上手绘、评论，标注修改意图；遮罩可指定需要重绘的区域。\n若勾选下方选项，之后可在「设置 → 习惯配置」中修改。',
-      checkbox: { label: '以后默认执行此选择' },
+      title: t('编辑图片', 'Edit image'),
+      message: t('画板可在图片上手绘、评论，标注修改意图；遮罩可指定需要重绘的区域。\n若勾选下方选项，之后可在「设置 → 习惯配置」中修改。', 'Use the sketchboard to draw and comment on the image, or use a mask to mark the area to regenerate.\nYou can change your default later in Settings → General.'),
+      checkbox: { label: t('以后默认执行此选择', 'Use this choice by default') },
       buttons: [
         {
-          label: '遮罩',
+          label: t('遮罩', 'Mask'),
           tone: 'secondary',
           action: (checked) => {
             remember('mask', checked)
@@ -251,7 +252,7 @@ export default function Lightbox() {
           },
         },
         {
-          label: '画板',
+          label: t('画板', 'Sketchboard'),
           tone: 'primary',
           action: (checked) => {
             remember('sketch', checked)
@@ -297,7 +298,7 @@ export default function Lightbox() {
         onReplace={openReplaceFilePicker}
         onRemoveMask={maskDraft?.targetImageId === lightboxImageId && maskDisabledReason ? () => {
           clearMaskDraft()
-          showToast('已移除遮罩', 'success')
+          showToast(t('已移除遮罩', 'Mask removed'), 'success')
         } : undefined}
         onEdit={editInputImage}
       />
@@ -875,7 +876,7 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
               {/* 用按钮承载气泡，触摸手势会把它识别为控件，点按不会关闭预览 */}
               <button
                 type="button"
-                aria-label={hiddenCommentIndexes.includes(idx) ? `显示评论 ${idx + 1}` : `隐藏评论 ${idx + 1}`}
+                aria-label={hiddenCommentIndexes.includes(idx) ? t('显示评论 {0}', 'Show comment {0}', idx + 1) : t('隐藏评论 {0}', 'Hide comment {0}', idx + 1)}
                 aria-pressed={!hiddenCommentIndexes.includes(idx)}
                 className="pointer-events-auto block cursor-pointer"
                 onClick={(e) => {
@@ -928,7 +929,7 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
             onClick={onReplace}
           >
             <RefreshIcon className="w-4 h-4" />
-            <span>替换图片</span>
+            <span>{t('替换图片', 'Replace image')}</span>
           </button>
           <button
             type="button"
@@ -936,7 +937,7 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
             onClick={onRemoveMask ?? onEdit}
           >
             {onRemoveMask ? <CloseIcon className="w-4 h-4" /> : <EditIcon className="w-4 h-4" />}
-            <span>{onRemoveMask ? '移除遮罩' : '编辑图片'}</span>
+            <span>{onRemoveMask ? t('移除遮罩', 'Remove mask') : t('编辑图片', 'Edit image')}</span>
           </button>
         </div>
       )}

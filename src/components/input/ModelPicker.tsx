@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { t, translateMessage } from '../../lib/i18n'
 import type { ApiProfileModelGroup } from '../../providers/profileConfig'
 import { DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownSpace } from '../../lib/dropdown'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
@@ -118,7 +119,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
             setOpen((current) => !current)
           }}
           aria-expanded={open}
-          aria-label={`模型 ${value}`}
+          aria-label={t('模型 {0}', 'Model {0}', value)}
           className={`flex w-full items-center gap-1 min-w-0 ${CHIP_BASE_CLASS} ${CHIP_IDLE_CLASS} ${open ? '!bg-fill-hover' : ''}`}
         >
           <span className="min-w-0 truncate">{value}</span>
@@ -150,14 +151,14 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                     longPress.cancel()
                     setQuery(event.target.value)
                   }}
-                  placeholder="搜索模型"
+                  placeholder={t('搜索模型', 'Search models')}
                   className="min-w-0 flex-1 bg-transparent text-xs text-fg-body outline-none placeholder:text-fg-faint"
                 />
               </div>
             </div>
             <div className={`${DROPDOWN_SCROLL_CLASS} flex-1 rounded-none`}>
               {visibleGroups.length === 0 && (
-                <div className="px-3 py-6 text-center text-xs text-fg-faint">没有匹配的模型</div>
+                <div className="px-3 py-6 text-center text-xs text-fg-faint">{t('没有匹配的模型', 'No matching models')}</div>
               )}
               {visibleGroups.map((group) => (
                 <div key={group.profileId}>
@@ -201,7 +202,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                           onDismiss={() => setHoveredModel((current) => current === key ? null : current)}
                           className="max-w-[300px] break-words whitespace-pre-wrap"
                         >
-                          {unsupportedReason ? `${model}\n${unsupportedReason}` : model}
+                          {unsupportedReason ? `${model}\n${translateMessage(unsupportedReason)}` : model}
                         </ViewportTooltip>
                       </button>
                     )
@@ -219,7 +220,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                 className="flex w-full items-center gap-1.5 border-t border-line px-3 py-2 text-left text-[11px] text-fg-muted transition-colors hover:bg-fill"
               >
                 <SettingsIcon className="h-3.5 w-3.5 flex-shrink-0" />
-                在设置中把其他配置加入此列表
+                {t('在设置中把其他配置加入此列表', 'Add other profiles to this list in Settings')}
               </button>
             )}
           </div>

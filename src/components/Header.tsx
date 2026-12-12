@@ -16,6 +16,7 @@ import HelpModal from './HelpModal'
 import HistoryModal from './HistoryModal'
 import { useFavoriteCollectionTitle } from './FavoriteCollections'
 import { CloudSyncIcon, DesktopDownloadIcon, EditIcon, HelpCircleIcon, HistoryIcon, InstallIcon, SettingsIcon } from './icons'
+import { t } from '../lib/i18n'
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
@@ -166,19 +167,19 @@ export default function Header() {
     } else {
       if (isIOS) {
         setConfirmDialog({
-          title: '安装为应用',
-          message: '在 Safari 浏览器中，点击底部「分享」按钮，选择「添加到主屏幕」即可安装此应用。',
+          title: t('安装为应用', 'Install app'),
+          message: t('在 Safari 浏览器中，点击底部「分享」按钮，选择「添加到主屏幕」即可安装此应用。', 'In Safari, tap Share at the bottom, then choose Add to Home Screen.'),
           showCancel: false,
-          confirmText: '我知道了',
+          confirmText: t('我知道了', 'Got it'),
           icon: 'info',
           action: () => {},
         })
       } else {
         setConfirmDialog({
-          title: '安装为应用',
-          message: '请在浏览器的菜单中选择「添加到主屏幕」或「安装应用」。\n\n（如果在微信等内置浏览器中，请先在外部浏览器打开）',
+          title: t('安装为应用', 'Install app'),
+          message: t('请在浏览器的菜单中选择「添加到主屏幕」或「安装应用」。\n\n（如果在微信等内置浏览器中，请先在外部浏览器打开）', 'Choose Add to Home Screen or Install app in the browser menu.\n\nIf you opened this page in WeChat or another in-app browser, open it in your regular browser first.'),
           showCancel: false,
-          confirmText: '我知道了',
+          confirmText: t('我知道了', 'Got it'),
           icon: 'info',
           action: () => {},
         })
@@ -217,7 +218,7 @@ export default function Header() {
               {/* 透明伪元素把点击区域扩大到 32px 以上，外观不变 */}
               {hasUpdate && latestRelease && (
                 <TooltipButton
-                  tooltip={`新版本 ${latestRelease.tag}`}
+                  tooltip={t('新版本 {0}', 'New version {0}', latestRelease.tag)}
                   onClick={() => setUpdateModalOpen(true)}
                   wrapperClassName="absolute -right-1 -top-1 translate-x-full -translate-y-1/4 inline-flex"
                   className="px-1 py-0.5 rounded-[4px] border border-red-500/30 text-[9px] font-black btn-danger transition-all animate-fade-in leading-none shadow-sm before:absolute before:left-0 before:-right-[9px] before:-inset-y-[9px] before:content-['']"
@@ -229,7 +230,7 @@ export default function Header() {
             {appMode === 'agent' && <div className="hidden sm:flex items-center gap-1 relative">
               <span ref={historyButtonRef} className="inline-flex">
                 <TooltipButton
-                  tooltip="历史任务"
+                  tooltip={t('历史任务', 'History')}
                   onClick={() => setShowHistoryModal((visible) => !visible)}
                   className="p-1.5 text-fg-muted hover:text-fg hover:bg-fill rounded-lg transition-colors"
                 >
@@ -237,7 +238,7 @@ export default function Header() {
                 </TooltipButton>
               </span>
               <TooltipButton
-                tooltip="新对话"
+                tooltip={t('新对话', 'New chat')}
                 onClick={() => {
                   setAppMode('agent')
                   createConversation()
@@ -281,7 +282,7 @@ export default function Header() {
               onClick={() => setAppMode('gallery')}
               className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${appMode === 'gallery' ? 'raised text-fg font-medium' : 'text-fg-muted hover:text-fg'}`}
             >
-              画廊
+              {t('画廊', 'Gallery')}
             </button>
             <button
               type="button"
@@ -295,7 +296,7 @@ export default function Header() {
             {/* 有对应平台客户端下载入口时优先展示客户端，其余网页环境再显示 PWA 安装入口 */}
             {!isTauri && !isPwaInstalled && !SHOW_CLIENT_DOWNLOAD && (
               <TooltipButton
-                tooltip="安装为应用"
+                tooltip={t('安装为应用', 'Install app')}
                 onClick={() => {
                   dismissAllTooltips()
                   void handleInstallClick()
@@ -317,19 +318,19 @@ export default function Header() {
                   rel="noopener noreferrer"
                   onClick={() => dismissAllTooltips()}
                   className="block p-2 rounded-lg hover:bg-fill transition-colors"
-                  aria-label="下载客户端"
+                  aria-label={t('下载客户端', 'Download desktop app')}
                 >
                   <DesktopDownloadIcon className="w-5 h-5 text-fg-secondary" />
                 </a>
                 <ViewportTooltip visible={clientTooltip.visible} className="whitespace-nowrap">
-                  下载客户端
+                  {t('下载客户端', 'Download desktop app')}
                 </ViewportTooltip>
               </div>
             )}
             {syncConfig.enabled && (
               <TooltipButton
-                tooltip={canDirectSync ? '立即同步' : '配置云同步'}
-                ariaLabel="云同步"
+                tooltip={canDirectSync ? t('立即同步', 'Sync now') : t('配置云同步', 'Set up cloud sync')}
+                ariaLabel={t('云同步', 'Cloud sync')}
                 onClick={handleQuickSyncClick}
                 disabled={syncing}
                 className="p-2 rounded-lg hover:bg-fill transition-colors disabled:opacity-50"
@@ -338,7 +339,7 @@ export default function Header() {
               </TooltipButton>
             )}
             <TooltipButton
-              tooltip="操作指南"
+              tooltip={t('操作指南', 'Help')}
               onClick={() => {
                 dismissAllTooltips()
                 setShowHelp(true)
@@ -348,7 +349,7 @@ export default function Header() {
               <HelpCircleIcon className="w-5 h-5 text-fg-secondary" />
             </TooltipButton>
             <TooltipButton
-              tooltip="设置"
+              tooltip={t('设置', 'Settings')}
               onClick={() => setShowSettings(true)}
               className="p-2 rounded-lg hover:bg-fill transition-colors"
             >
@@ -364,7 +365,7 @@ export default function Header() {
               onClick={() => setAppMode('gallery')}
               className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${appMode === 'gallery' ? 'raised text-fg font-medium' : 'text-fg-muted hover:text-fg'}`}
             >
-              画廊
+              {t('画廊', 'Gallery')}
             </button>
             <button
               type="button"
@@ -380,7 +381,7 @@ export default function Header() {
       {/* Agent 模式下顶栏上推隐藏时的提示；停在 --safe-area-top 下方，客户端不被标题栏挡住 */}
       <div className={`fixed top-0 left-0 right-0 pr-[var(--page-scrollbar-width)] z-30 flex justify-center pointer-events-none transition-all duration-300 ease-in-out sm:hidden ${appMode === 'agent' && hintVisible && !agentMobileHeaderVisible ? 'translate-y-[var(--safe-area-top)] opacity-100' : '-translate-y-full opacity-0'}`}>
         <div className="bg-scrim-strong backdrop-blur-sm text-white text-xs px-3 py-1.5 rounded-b-xl shadow-lg">
-          下拉展示顶栏
+          {t('下拉展示顶栏', 'Pull down to show the toolbar')}
         </div>
       </div>
 
@@ -388,7 +389,7 @@ export default function Header() {
         <div className="safe-header-inner" />
         <div className={`safe-area-x sm:hidden overflow-hidden transition-all duration-300 ease-in-out ${appMode === 'gallery' && scrollDirection === 'down' ? 'max-h-0 pb-0' : 'max-h-20 pb-2'}`}>
           <div className="p-1">
-            <div className="py-1.5 text-sm">占位</div>
+            <div className="py-1.5 text-sm">{t('占位', 'Placeholder')}</div>
           </div>
         </div>
       </div>
