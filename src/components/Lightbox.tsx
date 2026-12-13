@@ -2,11 +2,11 @@ import { useEffect, useState, useRef, useCallback } from 'react'
 import type { ImageComment } from '../types'
 import { createInputImageFromFile, deleteImageIfUnreferenced, useStore } from '../store'
 import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
+import { useImageNavigationKeys } from '../hooks/useImageNavigationKeys'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
 import { createMaskPreviewDataUrl } from '../lib/canvasImage'
 import { suppressGlobalClicks } from '../lib/clickSuppression'
 import { ensureImageCached, getCachedImage } from '../lib/imageCache'
-import { getTopDialog } from '../lib/dialogLayers'
 import { getImageComments } from '../lib/promptImageMentions'
 import { getInputImageProfile, getImageEditSupport } from '../domain/image'
 import { CommentPin } from './CommentMarks'
@@ -149,15 +149,15 @@ export default function Lightbox() {
   const total = lightboxImageList.length
   const showNav = total > 1
 
-  const goTo = useCallback((idx: number) => {
-    if (lightboxImageList.length === 0) return
-    const wrapped = ((idx % lightboxImageList.length) + lightboxImageList.length) % lightboxImageList.length
+  const navigate = useCallback((step: -1 | 1) => {
+    if (!showNav) return
+    const wrapped = (currentIndex + step + total) % total
     const context = lightboxContext && 'outputs' in lightboxContext ? { ...lightboxContext, index: wrapped } : lightboxContext
     setLightboxImageId(lightboxImageList[wrapped], lightboxImageList, lightboxCommentPrompt, lightboxMarkupIds, context)
-  }, [lightboxCommentPrompt, lightboxImageList, lightboxMarkupIds, lightboxContext, setLightboxImageId])
+  }, [currentIndex, total, showNav, lightboxCommentPrompt, lightboxImageList, lightboxMarkupIds, lightboxContext, setLightboxImageId])
 
-  const goPrev = useCallback(() => { if (showNav) goTo(currentIndex - 1) }, [showNav, currentIndex, goTo])
-  const goNext = useCallback(() => { if (showNav) goTo(currentIndex + 1) }, [showNav, currentIndex, goTo])
+  const goPrev = useCallback(() => navigate(-1), [navigate])
+  const goNext = useCallback(() => navigate(1), [navigate])
 
   const isInputImage = lightboxContext?.type === 'input' && Boolean(lightboxImageId && inputImages.some((image) => image.id === lightboxImageId))
 
@@ -269,17 +269,7 @@ export default function Lightbox() {
     })
   }, [close, isInputImage, lightboxImageId, maskDraft, maskDisabledReason, setConfirmDialog, setMaskEditorImageId, setSettings, setSketchBoard, settings.referenceImageEditAction, showToast, src])
 
-  // 键盘左右切换
-  useEffect(() => {
-    if (!lightboxImageId || !showNav) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || getTopDialog()) return
-      if (e.key === 'ArrowLeft') { e.preventDefault(); goPrev() }
-      if (e.key === 'ArrowRight') { e.preventDefault(); goNext() }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [lightboxImageId, showNav, goPrev, goNext])
+  useImageNavigationKeys(Boolean(lightboxImageId) && showNav, navigate)
 
   if (!lightboxImageId || (!src && lightboxContext?.type !== 'gallery')) return null
 
@@ -831,9 +821,6 @@ function LightboxInner({ src, imageUnavailable, comments, imageId, markupImageId
   const isDragging = dragRef.current.active || pinchRef.current.active
   const zoomPercent = Math.round(s * 100)
 
-  const navBtnClass =
-    'absolute top-1/2 z-10 grid h-12 w-12 -translate-y-1/2 place-items-center rounded-full border border-white/30 bg-gray-900/90 text-white shadow-lg transition-colors hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
-
   return (
     <div
       ref={containerRef}
@@ -919,7 +906,7 @@ function LightboxInner({ src, imageUnavailable, comments, imageId, markupImageId
             type="button"
             aria-label={t('lightbox.previousImage')}
             aria-keyshortcuts="ArrowLeft"
-            className={`${navBtnClass} left-3 sm:left-5`}
+            className="image-nav-button left-3 h-12 w-12 sm:left-5"
             onClick={(e) => { e.stopPropagation(); onPrev() }}
           >
             <ChevronLeftIcon strokeWidth={3} aria-hidden="true" />
@@ -928,7 +915,7 @@ function LightboxInner({ src, imageUnavailable, comments, imageId, markupImageId
             type="button"
             aria-label={t('lightbox.nextImage')}
             aria-keyshortcuts="ArrowRight"
-            className={`${navBtnClass} right-3 sm:right-5`}
+            className="image-nav-button right-3 h-12 w-12 sm:right-5"
             onClick={(e) => { e.stopPropagation(); onNext() }}
           >
             <ChevronRightIcon strokeWidth={3} aria-hidden="true" />

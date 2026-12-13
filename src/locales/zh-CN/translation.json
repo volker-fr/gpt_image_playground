@@ -653,6 +653,8 @@
     "duration": " · 耗时 ",
     "imageId": "图片 ID",
     "input": "输入内容",
+    "nextResult": "下一项结果",
+    "previousResult": "上一项结果",
     "promptRevised": "提示词已被改写",
     "referenceImageCopied": "参考图已复制",
     "retried": "重试于",

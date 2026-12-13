@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { TaskRecord } from '../../types'
-import { getFilteredGalleryTasks, removeTaskOutput, retryTask, useStore } from '../../store'
+import { removeTaskOutput, retryTask, useStore } from '../../store'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import { downloadImageEntriesAsZip, downloadImageIds, getDownloadErrorMessage, getImageZipEntries, notifyDownloadResult } from '../../lib/downloadImages'
 import type { getTaskLifecycle, getTaskOutputSlots } from '../../lib/taskState'
@@ -9,15 +9,15 @@ import { CodeIcon, CopyIcon, DownloadIcon, ExclamationIcon, HistoryIcon, LinkIco
 import { TooltipButton } from '../TooltipButton'
 import { t, translateMessage } from '../../lib/i18n'
 
-interface PaginationProps {
-  imageIndex: number
-  setImageIndex: (index: number) => void
-}
-
-interface TaskMediaViewerProps extends PaginationProps {
+interface TaskMediaViewerProps {
   task: TaskRecord
   phase: ReturnType<typeof getTaskLifecycle>
   outputSlots: ReturnType<typeof getTaskOutputSlots>
+  imageIndex: number
+  navIndex: number
+  navCount: number
+  onOpenOutput: () => void
+  streamPreviewSrc: string
   previewSrc: string
   imageRatio: string
   imageSize: string
@@ -27,44 +27,14 @@ interface TaskMediaViewerProps extends PaginationProps {
   onShowResponse: () => void
 }
 
-function Pagination({ imageIndex, setImageIndex, count }: PaginationProps & { count: number }) {
-  if (count < 2) return null
-  return (
-    <>
-      <button
-        onClick={() => setImageIndex((imageIndex - 1 + count) % count)}
-        className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-scrim text-white hover:bg-scrim-strong transition"
-      >
-        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-        </svg>
-      </button>
-      <button
-        onClick={() => setImageIndex((imageIndex + 1) % count)}
-        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-scrim text-white hover:bg-scrim-strong transition"
-      >
-        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-        </svg>
-      </button>
-      <span className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-scrim text-white text-xs px-2 py-0.5 rounded-full">
-        {imageIndex + 1} / {count}
-      </span>
-    </>
-  )
-}
-
 export default function TaskMediaViewer({
-  task, phase, outputSlots, imageIndex, setImageIndex, previewSrc, imageRatio,
-  imageSize, duration, rawImageUrls, onShowUrls, onShowResponse,
+  task, phase, outputSlots, imageIndex, navIndex, navCount, onOpenOutput,
+  streamPreviewSrc, previewSrc, imageRatio, imageSize, duration, rawImageUrls, onShowUrls, onShowResponse,
 }: TaskMediaViewerProps) {
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
-  const setLightboxImageId = useStore((s) => s.setLightboxImageId)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
   const zipDownloadRoutes = useStore((s) => s.settings.zipDownloadRoutes)
-  const streamPreviewSrc = useStore((s) => s.streamPreviews[task.id])
-  const streamPreviewSlots = useStore((s) => s.streamPreviewSlots[task.id])
   const [streamPreviewLoaded, setStreamPreviewLoaded] = useState(false)
 
   const currentOutputSlot = outputSlots[imageIndex]
@@ -76,47 +46,10 @@ export default function TaskMediaViewer({
   const currentOutputError = currentOutputSlot?.error || ''
   const outputLen = outputSlots.length
   const streamPartialImageIds = task.streamPartialImageIds ?? []
-  const streamPreviewLen = Math.max(
-    task.status === 'running' ? task.params.n : 0,
-    streamPreviewSrc ? 1 : 0,
-    ...Object.entries(streamPreviewSlots ?? {}).filter(([, src]) => src).map(([index]) => Number(index) + 1),
-  )
-  const currentStreamPreviewSrc = streamPreviewSlots?.[imageIndex] || (imageIndex === 0 ? streamPreviewSrc : '')
-  const count = task.status === 'running' ? streamPreviewLen : outputLen
-
-  useEffect(() => {
-    if (count > 0 && imageIndex >= count) setImageIndex(count - 1)
-  }, [count, imageIndex, setImageIndex])
 
   useEffect(() => {
     setStreamPreviewLoaded(false)
-  }, [currentStreamPreviewSrc, task.id, imageIndex])
-
-  const openOutputImage = () => {
-    const state = useStore.getState()
-    if (state.detailTaskId !== task.id) return
-    if (state.detailTaskSource === 'gallery') {
-      const imageIds: string[] = []
-      const outputs: { taskId: string; outputImageIndex: number }[] = []
-      let index = -1
-      for (const item of getFilteredGalleryTasks(state)) {
-        if (item.status !== 'done' || !item.outputImages.length) continue
-        if (item.id === task.id) index = imageIds.length + originalIndex
-        imageIds.push(...item.outputImages)
-        item.outputImages.forEach((_, outputImageIndex) => outputs.push({ taskId: item.id, outputImageIndex }))
-      }
-      if (index >= 0 && imageIds[index] === currentOutputImageId) {
-        setLightboxImageId(currentOutputImageId, imageIds, null, {}, { type: 'gallery', originTaskId: task.id, index, outputs })
-        return
-      }
-    }
-    setLightboxImageId(currentOutputImageId, task.outputImages, null, {}, {
-      type: 'output',
-      originTaskId: task.id,
-      index: originalIndex,
-      outputs: task.outputImages.map((_, outputImageIndex) => ({ taskId: task.id, outputImageIndex })),
-    })
-  }
+  }, [streamPreviewSrc, task.id, imageIndex])
 
   const copyImageUrl = async (url: string) => {
     try {
@@ -168,6 +101,11 @@ export default function TaskMediaViewer({
 
   return (
     <div className="md:w-1/2 w-full h-64 md:h-auto bg-sunken relative flex items-center justify-center flex-shrink-0 min-h-[16rem]">
+      {navCount > 1 && (
+        <output className="absolute bottom-2 left-1/2 z-10 -translate-x-1/2 bg-scrim text-white text-xs px-2 py-0.5 rounded-full">
+          {navIndex + 1} / {navCount}
+        </output>
+      )}
       {task.status === 'done' && outputLen > 0 && (
         <div className="absolute right-3 top-[15px] z-20 flex items-center gap-1.5">
           {currentOutputSlot && outputLen > 1 && (
@@ -219,7 +157,7 @@ export default function TaskMediaViewer({
             src={previewSrc}
             data-image-id={currentOutputImageId}
             className="saveable-image max-w-[calc(100%-2rem)] max-h-[calc(100%-2rem)] object-contain cursor-pointer"
-            onClick={openOutputImage}
+            onClick={onOpenOutput}
             alt=""
           />
           <div data-selectable-text className="absolute left-4 top-[15px] flex items-center gap-1.5">
@@ -241,7 +179,6 @@ export default function TaskMediaViewer({
               )
             )}
           </div>
-          <Pagination count={outputLen} imageIndex={imageIndex} setImageIndex={setImageIndex} />
           {currentOriginalOutputImageId && (
             <TooltipButton
               tooltip={t('taskMediaViewer.downloadOriginal')}
@@ -271,7 +208,6 @@ export default function TaskMediaViewer({
           ) : (
             <p className="mt-2 line-clamp-[8] whitespace-pre-line text-sm leading-relaxed break-words">{currentOutputError && translateMessage(currentOutputError)}</p>
           )}
-          <Pagination count={outputLen} imageIndex={imageIndex} setImageIndex={setImageIndex} />
         </div>
       )}
       {(phase === 'running' || phase === 'recovering') && (
@@ -282,16 +218,16 @@ export default function TaskMediaViewer({
           </div>
           {task.status === 'running' && (
             <>
-              {currentStreamPreviewSrc ? (
+              {streamPreviewSrc ? (
                 <img
-                  src={currentStreamPreviewSrc}
+                  src={streamPreviewSrc}
                   className={`max-w-[calc(100%-2rem)] max-h-[calc(100%-2rem)] object-contain ${streamPreviewLoaded ? '' : 'hidden'}`}
                   alt=""
                   onLoad={() => setStreamPreviewLoaded(true)}
                   onError={() => setStreamPreviewLoaded(false)}
                 />
               ) : null}
-              {(!currentStreamPreviewSrc || !streamPreviewLoaded) && (
+              {(!streamPreviewSrc || !streamPreviewLoaded) && (
                 <SpinnerIcon className="w-10 h-10 text-blue-400 animate-spin" />
               )}
               {streamPreviewLoaded && (
@@ -299,7 +235,6 @@ export default function TaskMediaViewer({
                   {t('taskMediaViewer.streamingPreview')}
                 </span>
               )}
-              <Pagination count={streamPreviewLen} imageIndex={imageIndex} setImageIndex={setImageIndex} />
             </>
           )}
         </>

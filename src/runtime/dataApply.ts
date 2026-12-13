@@ -128,8 +128,8 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
       selectedTaskIds: nextSelectedTaskIds,
       selectedFavoriteCollectionIds: nextSelectedFavIds,
       detailTaskId,
-      detailTaskImageIndex: detailTaskId ? s.detailTaskImageIndex : 0,
       detailTaskSource: detailTaskId ? s.detailTaskSource : null,
+      detailTaskImageIndex: detailTaskId ? s.detailTaskImageIndex : 0,
       ...(closeGalleryLightbox && {
         lightboxImageId: null,
         lightboxImageList: [],
