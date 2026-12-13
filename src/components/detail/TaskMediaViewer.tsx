@@ -97,20 +97,25 @@ export default function TaskMediaViewer({
     if (state.detailTaskId !== task.id) return
     if (state.detailTaskSource === 'gallery') {
       const imageIds: string[] = []
-      const taskIds: string[] = []
+      const outputs: { taskId: string; outputImageIndex: number }[] = []
       let index = -1
       for (const item of getFilteredGalleryTasks(state)) {
         if (item.status !== 'done' || !item.outputImages.length) continue
         if (item.id === task.id) index = imageIds.length + originalIndex
         imageIds.push(...item.outputImages)
-        taskIds.push(item.id)
+        item.outputImages.forEach((_, outputImageIndex) => outputs.push({ taskId: item.id, outputImageIndex }))
       }
       if (index >= 0 && imageIds[index] === currentOutputImageId) {
-        setLightboxImageId(currentOutputImageId, imageIds, null, {}, { type: 'gallery', index, taskIds })
+        setLightboxImageId(currentOutputImageId, imageIds, null, {}, { type: 'gallery', originTaskId: task.id, index, outputs })
         return
       }
     }
-    setLightboxImageId(currentOutputImageId, task.outputImages)
+    setLightboxImageId(currentOutputImageId, task.outputImages, null, {}, {
+      type: 'output',
+      originTaskId: task.id,
+      index: originalIndex,
+      outputs: task.outputImages.map((_, outputImageIndex) => ({ taskId: task.id, outputImageIndex })),
+    })
   }
 
   const copyImageUrl = async (url: string) => {

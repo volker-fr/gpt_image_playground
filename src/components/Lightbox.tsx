@@ -143,7 +143,7 @@ export default function Lightbox() {
   }, [src, maskImageSrc])
 
   // 导航
-  const currentIndex = lightboxContext?.type === 'gallery'
+  const currentIndex = lightboxContext && 'outputs' in lightboxContext
     ? lightboxContext.index
     : lightboxImageId ? lightboxImageList.indexOf(lightboxImageId) : -1
   const total = lightboxImageList.length
@@ -152,7 +152,7 @@ export default function Lightbox() {
   const goTo = useCallback((idx: number) => {
     if (lightboxImageList.length === 0) return
     const wrapped = ((idx % lightboxImageList.length) + lightboxImageList.length) % lightboxImageList.length
-    const context = lightboxContext?.type === 'gallery' ? { ...lightboxContext, index: wrapped } : lightboxContext
+    const context = lightboxContext && 'outputs' in lightboxContext ? { ...lightboxContext, index: wrapped } : lightboxContext
     setLightboxImageId(lightboxImageList[wrapped], lightboxImageList, lightboxCommentPrompt, lightboxMarkupIds, context)
   }, [lightboxCommentPrompt, lightboxImageList, lightboxMarkupIds, lightboxContext, setLightboxImageId])
 

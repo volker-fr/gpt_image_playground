@@ -1,35 +1,126 @@
+import { useId, useRef, useState } from 'react'
+import { usePopoverDismiss } from '../../hooks/usePopoverDismiss'
 import { t } from '../../lib/i18n'
 import { isPrivacyHiddenTask } from '../../lib/privacyMode'
-import { stripImageMentionMarkers } from '../../lib/promptImageMentions'
+import { getTaskPromptText, stripImageMentionMarkers } from '../../lib/promptImageMentions'
 import { isRunningGalleryTask, useStore } from '../../store'
+import { ChevronDownIcon, ChevronRightIcon } from '../icons'
+import MarkupOverlay from './markupOverlay'
+import { CHIP_BASE_CLASS, CHIP_IDLE_CLASS } from './paramPopoverChip'
 
 export default function GalleryQueue() {
   const jobs = useStore((s) => s.galleryQueue)
   const tasks = useStore((s) => s.tasks)
   const privacyMode = useStore((s) => s.privacyMode)
   const privacyModeEpoch = useStore((s) => s.privacyModeEpoch)
+  const setDetailTaskId = useStore((s) => s.setDetailTaskId)
+  const [open, setOpen] = useState(false)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const rootRef = useRef<HTMLElement>(null)
+  const panelId = useId()
+
   const visible = privacyMode ? jobs.filter((job) => job.privacyModeEpoch === privacyModeEpoch) : jobs
-  const running = jobs.some((job) => job.running) ? [] : tasks
-    .filter((task) => isRunningGalleryTask(task) && !isPrivacyHiddenTask(privacyMode, task))
-    .map((task) => ({ id: task.id, prompt: task.prompt, model: task.apiModel, promptCount: 1, running: true }))
-  const rows = [...running, ...visible]
-  if (!rows.length) return null
+  const queuedTaskIds = new Set(visible.flatMap((job) => Object.values(job.taskIds)))
+  const linkedTasks = new Map(tasks
+    .filter((task) => queuedTaskIds.has(task.id) && !isPrivacyHiddenTask(privacyMode, task))
+    .map((task) => [task.id, task]))
+  const running = tasks
+    .filter((task) => isRunningGalleryTask(task) && !queuedTaskIds.has(task.id) && !isPrivacyHiddenTask(privacyMode, task))
+    .map((task) => ({ id: task.id, prompt: task.prompt, model: task.apiModel, running: true, taskId: task.id, job: null }))
+  const rows = [...running, ...visible.map((job) => ({
+    id: job.id,
+    prompt: job.prompts[0],
+    model: job.model,
+    running: job.running,
+    taskId: job.prompts.length === 1 ? linkedTasks.get(job.taskIds[0] ?? '')?.id : undefined,
+    job,
+  }))]
+  const close = () => {
+    setOpen(false)
+    setExpandedId(null)
+  }
+  usePopoverDismiss(open && rows.length > 0, [rootRef], close)
+  if (!rows.length) {
+    if (open) close()
+    return null
+  }
+
+  const openTask = (id: string) => {
+    close()
+    setDetailTaskId(id)
+  }
 
   return (
-    <section aria-label={t('galleryQueue.jobQueue')} className="mb-2 rounded-2xl border border-line bg-popover px-3 py-2 text-xs shadow-sm">
-      <h2 className="font-semibold text-fg">{t('galleryQueue.jobQueue')}</h2>
-      <ol aria-live="polite" className="custom-scrollbar mt-1 max-h-[min(8rem,22vh)] space-y-1 overflow-y-auto">
-        {rows.map((job) => (
-          <li key={job.id} className="flex items-center gap-2">
-            <span className={job.running ? 'shrink-0 font-medium text-tone-blue' : 'shrink-0 text-fg-muted'}>
-              {job.running ? t('galleryQueue.running') : t('galleryQueue.waiting')}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-fg-body">{stripImageMentionMarkers(job.prompt)}</span>
-            {job.promptCount > 1 && <span className="shrink-0 text-fg-muted">{t('galleryQueue.batchPrompts', { promptCount: job.promptCount })}</span>}
-            <span className="hidden max-w-[30%] truncate text-fg-muted sm:block">{job.model}</span>
-          </li>
-        ))}
-      </ol>
+    <section ref={rootRef} aria-label={t('galleryQueue.jobQueue')} className="shrink-0">
+      <button
+        type="button"
+        aria-controls={open ? panelId : undefined}
+        aria-expanded={open}
+        className={`flex items-center gap-1.5 ${CHIP_BASE_CLASS} ${CHIP_IDLE_CLASS} focus-visible:ring-2 focus-visible:ring-blue-500`}
+        onClick={() => open ? close() : setOpen(true)}
+      >
+        <span>{t('galleryQueue.jobQueue')}</span>
+        <span className="font-semibold tabular-nums">{rows.length}</span>
+        <ChevronDownIcon aria-hidden="true" className={`h-3.5 w-3.5 ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <ol
+          id={panelId}
+          aria-live="polite"
+          className="popover-panel custom-scrollbar absolute bottom-full right-0 z-40 mb-2 max-h-[min(24rem,45dvh)] w-[min(24rem,calc(100vw-3.25rem))] space-y-1 overflow-y-auto overscroll-contain rounded-xl p-1.5 text-xs animate-dropdown-up"
+        >
+          {rows.map(({ id, prompt, model, running, taskId, job }) => (
+            <li key={id}>
+              <button
+                type="button"
+                aria-expanded={taskId ? undefined : expandedId === id}
+                onClick={() => taskId ? openTask(taskId) : setExpandedId(expandedId === id ? null : id)}
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-fill focus-visible:outline-blue-500"
+              >
+                <span className={running ? 'shrink-0 font-medium text-tone-blue' : 'shrink-0 text-fg-muted'}>
+                  {running ? t('galleryQueue.running') : t('galleryQueue.waiting')}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-fg-body">{stripImageMentionMarkers(prompt)}</span>
+                {job && job.prompts.length > 1 && <span className="shrink-0 text-fg-muted">{t('galleryQueue.batchPrompts', { promptCount: job.prompts.length })}</span>}
+                <span className="hidden max-w-[25%] truncate text-fg-muted sm:block">{model}</span>
+                <ChevronRightIcon aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-fg-muted ${expandedId === id ? 'rotate-90' : ''}`} />
+              </button>
+              {job && expandedId === id && (
+                <div className="space-y-2 rounded-lg bg-fill px-2 py-2">
+                  {job.prompts.map((text, idx) => {
+                    const task = linkedTasks.get(job.taskIds[idx] ?? '')
+                    return (
+                      <div key={idx} className="flex items-start gap-2">
+                        <p data-selectable-text className="min-w-0 flex-1 whitespace-pre-wrap break-words text-fg-body">
+                          {getTaskPromptText(text, job.inputImages.length)}
+                        </p>
+                        {task && (
+                          <button type="button" className="shrink-0 rounded px-1.5 text-tone-blue hover:bg-fill-hover" onClick={() => openTask(task.id)}>
+                            {t('galleryQueue.openTask')}
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
+                  {job.inputImages.length > 0 && (
+                    <div>
+                      <p className="mb-1 text-fg-muted">{t('common.referenceImages')}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {job.inputImages.map((image) => (
+                          <div key={image.id} className="relative h-20 w-20 overflow-hidden rounded-lg border border-line">
+                            <img src={image.dataUrl} alt={t('common.referenceImages')} className="h-full w-full object-contain" />
+                            {image.markupImageId && <MarkupOverlay imageId={image.markupImageId} className="object-contain" />}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
   )
 }

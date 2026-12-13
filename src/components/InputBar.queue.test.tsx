@@ -9,7 +9,8 @@ import { setLanguage } from '../lib/i18n'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { stopBatchPrompts, useStore } from '../store'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
-import { deferred, imageA, imageB, resetStoreTestState } from '../test/storeTestHarness'
+import { deferred, imageA, imageB, resetStoreTestState, task } from '../test/storeTestHarness'
+import DetailModal from './DetailModal'
 import InputBar from './InputBar'
 
 vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
@@ -49,18 +50,19 @@ describe('Gallery job queue', () => {
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
-    act(() => root.render(<InputBar />))
+    const render = () => root.render(<><InputBar /><DetailModal /></>)
+    act(render)
     onTestFinished(() => {
       act(() => root.unmount())
       container.remove()
       setLanguage('zh-CN')
       vi.unstubAllGlobals()
     })
-    return { container, settings, root }
+    return { container, settings, render }
   }
 
   it('shows waiting jobs and sends their original multipart inputs after a failure', async ({ onTestFinished }) => {
-    const { container, settings, root } = await setup(onTestFinished)
+    const { container, settings, render } = await setup(onTestFinished)
     const first = deferred<Response>()
     const second = deferred<Response>()
     const third = deferred<Response>()
@@ -78,7 +80,9 @@ describe('Gallery job queue', () => {
     const blue = { ...imageB, dataUrl: 'data:image/png;base64,Ymx1ZQ==' }
     for (const image of [red, blue]) await putImage({ ...image, source: 'upload', createdAt: 1 })
     const queue = () => container.querySelector('[aria-label="Job queue"]')
-    const rows = () => Array.from(queue()?.querySelectorAll('li') ?? []).map((row) => row.textContent)
+    const toggle = () => queue()?.querySelector<HTMLButtonElement>('button')
+    const rowButtons = () => Array.from(queue()?.querySelectorAll<HTMLButtonElement>('li > button') ?? [])
+    const rows = () => rowButtons().map((row) => row.textContent)
 
     await act(async () => {
       useStore.setState({ prompt: 'First generation', params: { ...DEFAULT_PARAMS, quality: 'medium' } })
@@ -87,7 +91,15 @@ describe('Gallery job queue', () => {
       container.querySelector<HTMLButtonElement>('button[aria-label="Generate image"]')!.click()
       await vi.waitFor(() => expect(requests).toHaveBeenCalledTimes(1))
     })
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('false')
+    expect(rows()).toEqual([])
+    act(() => toggle()?.click())
     expect(rows()).toEqual(['RunningFirst generationgpt-image-2'])
+    await act(async () => rowButtons()[0].click())
+    expect(useStore.getState().detailTaskId).toBe(useStore.getState().tasks[0].id)
+    expect(container.querySelector('.modal-panel')?.textContent).toContain('First generation')
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('false')
+    act(() => toggle()?.click())
 
     act(() => useStore.setState({
       prompt: 'Masked red edit',
@@ -119,16 +131,22 @@ describe('Gallery job queue', () => {
       'WaitingMasked red editgpt-image-2.5',
       'WaitingBlue editgpt-image-2.6',
     ])
+    act(() => rowButtons()[1].click())
+    expect(queue()?.querySelector('p[data-selectable-text]')?.textContent).toBe('Masked red edit')
+    expect(queue()?.querySelector('img')?.getAttribute('src')).toBe(red.dataUrl)
+    act(() => rowButtons()[2].click())
+    expect(queue()?.querySelector('p[data-selectable-text]')?.textContent).toBe('Blue edit')
+    expect(queue()?.querySelector('img')?.getAttribute('src')).toBe(blue.dataUrl)
     act(() => {
       setLanguage('zh-CN')
-      root.render(<InputBar />)
+      render()
     })
     const localized = container.querySelector('[aria-label="任务队列"]')
     expect(localized?.textContent).toContain('运行中First generation')
     expect(localized?.textContent).toContain('等待中Masked red edit')
     act(() => {
       setLanguage('en')
-      root.render(<InputBar />)
+      render()
     })
 
     await act(async () => {
@@ -136,6 +154,16 @@ describe('Gallery job queue', () => {
       await vi.waitFor(() => expect(requests).toHaveBeenCalledTimes(2))
     })
     expect(rows()).toEqual(['RunningMasked red editgpt-image-2.5', 'WaitingBlue editgpt-image-2.6'])
+    const firstTask = useStore.getState().tasks.find((task) => task.prompt === 'First generation')!
+    expect(container.querySelector('.modal-panel img[data-image-id]')?.getAttribute('data-image-id')).toBe(firstTask.outputImages[0])
+    act(() => useStore.getState().setDetailTaskId(null))
+    await act(async () => rowButtons()[0].click())
+    expect(container.querySelector('.modal-panel')?.textContent).toContain('Masked red edit')
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('false')
+    act(() => {
+      useStore.getState().setDetailTaskId(null)
+      toggle()?.click()
+    })
     await act(async () => {
       second.resolve(Response.json({ error: { message: 'Intentional mock failure' } }, { status: 500 }))
       await vi.waitFor(() => expect(requests).toHaveBeenCalledTimes(3))
@@ -167,6 +195,63 @@ describe('Gallery job queue', () => {
     expect(reference.has('mask')).toBe(false)
   })
 
+  it('queues Retry task from details between gallery submissions and preserves its reference image', async ({ onTestFinished }) => {
+    const { container } = await setup(onTestFinished)
+    const first = deferred<Response>()
+    const retry = deferred<Response>()
+    const nativeFetch = globalThis.fetch
+    const requests = vi.fn<(body: BodyInit) => Promise<Response>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(retry.promise)
+      .mockImplementationOnce(async () => result())
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => init?.method === 'POST' ? requests(init.body!) : nativeFetch(url, init))
+
+    const reference = { ...imageA, dataUrl: 'data:image/png;base64,cmVk' }
+    await putImage({ ...reference, source: 'upload', createdAt: 1 })
+    const failed = task({ prompt: 'Retry this edit', inputImageIds: [reference.id], status: 'error', error: 'First attempt failed' })
+    act(() => {
+      useStore.getState().setSettings({ retryMode: 'overwriteFailed' })
+      useStore.setState({ tasks: [failed], prompt: 'First generation' })
+    })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Generate image"]')!.click()
+      await vi.waitFor(() => expect(requests).toHaveBeenCalledTimes(1))
+    })
+    await act(async () => useStore.getState().setDetailTaskId(failed.id))
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Retry task"]')!.click())
+
+    const queue = container.querySelector('[aria-label="Job queue"]')!
+    act(() => queue.querySelector<HTMLButtonElement>('button')!.click())
+    const waiting = Array.from(queue.querySelectorAll<HTMLButtonElement>('li > button'))
+      .find((button) => button.textContent?.includes('Retry this edit'))!
+    expect(waiting.textContent).toContain('Waiting')
+    await act(async () => waiting.click())
+    expect(queue.querySelector('p[data-selectable-text]')?.textContent).toBe(failed.prompt)
+    expect(queue.querySelector('img')?.getAttribute('src')).toBe(reference.dataUrl)
+    expect(useStore.getState().tasks.find((item) => item.id === failed.id)).toEqual(failed)
+
+    act(() => useStore.getState().setPrompt('Later generation'))
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Add to queue"]')!.click())
+    expect(requests).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      first.resolve(result())
+      await vi.waitFor(() => expect(requests).toHaveBeenCalledTimes(2))
+    })
+    const body = requests.mock.calls[1][0] as FormData
+    expect(body.get('prompt')).toBe(failed.prompt)
+    expect(await (body.get('image[]') as File).text()).toBe('red')
+    expect(useStore.getState().tasks.find((item) => item.id === failed.id)?.status).toBe('running')
+
+    await act(async () => {
+      retry.resolve(result())
+      await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(0))
+    })
+    expect(requests).toHaveBeenCalledTimes(3)
+    expect(JSON.parse(requests.mock.calls[2][0] as string).prompt).toBe('Later generation')
+    expect(useStore.getState().tasks.find((item) => item.id === failed.id)?.status).toBe('done')
+  })
+
   it('keeps Batch concurrency and starts the next submission after active Batch requests finish', async ({ onTestFinished }) => {
     const { container } = await setup(onTestFinished, true)
     const first = deferred<Response>()
@@ -189,7 +274,9 @@ describe('Gallery job queue', () => {
       useStore.getState().setPrompt('After the batch')
     })
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Add to queue"]')!.click())
-    expect(container.querySelector('[aria-label="Job queue"]')?.textContent).toContain('WaitingAfter the batch')
+    const queue = container.querySelector('[aria-label="Job queue"]')
+    act(() => queue?.querySelector<HTMLButtonElement>('button')?.click())
+    expect(queue?.textContent).toContain('WaitingAfter the batch')
 
     await act(async () => {
       stopBatchPrompts()

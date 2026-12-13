@@ -411,7 +411,6 @@ export default function InputBar() {
         {/* 桌面端输入栏宽度只由参数栏内容决定（最宽与任务卡片区域对齐），其余区域用 contain 排除在宽度计算之外 */}
         <div className="sm:[contain:inline-size]">
           <InputBatchBars />
-          {appMode === 'gallery' && <GalleryQueue />}
         </div>
         <div ref={cardRef} className={`bg-white/70 dark:bg-gray-900/70 backdrop-blur-2xl border border-white/50 dark:border-white/[0.08] shadow-[0_8px_30px_rgb(0,0,0,0.08)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.3)] rounded-2xl sm:rounded-3xl p-3 sm:p-4 ring-1 ring-edge${promptExpanded ? ' flex min-h-0 flex-1 flex-col' : ''}`}>
           {/* 移动端拖动条 */}
@@ -474,8 +473,9 @@ export default function InputBar() {
                 {isMobile && <div className="h-2" />}
               </div>
             </div>
-            <div className="flex items-center gap-2 sm:shrink-0">
+            <div className="relative flex items-center gap-2 sm:shrink-0">
               {addImageButton}
+              {appMode === 'gallery' && <GalleryQueue />}
               <div
                 className="relative flex-1 sm:flex-none"
                 onMouseEnter={() => setSubmitHover(true)}

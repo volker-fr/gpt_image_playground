@@ -739,6 +739,7 @@
     "addedToQueue": "已加入任务队列",
     "batchPrompts": "批量 · {{promptCount}} 条",
     "jobQueue": "任务队列",
+    "openTask": "打开任务",
     "privacyModeCanceledWaitingJobs": "进入隐私模式时取消了 {{count}} 个待处理任务",
     "running": "运行中",
     "waiting": "等待中"

@@ -89,7 +89,7 @@ it('全屏预览按打开时筛选后的图库顺序跨任务切换结果图', a
     observe() {}
     disconnect() {}
   })
-  vi.mocked(ensureImageCached).mockResolvedValueOnce('data:image/png;base64,bGF0ZQ==')
+  vi.mocked(ensureImageCached).mockResolvedValue('data:image/png;base64,bGF0ZQ==')
 
   const initial = useStore.getState()
   const privacyMode = createPrivacyModeState({ ...initial, tasks: [] }, 0)
@@ -142,6 +142,20 @@ it('全屏预览按打开时筛选后的图库顺序跨任务切换结果图', a
     expect(previous.getAttribute('aria-label')).toBe('Previous image')
     expect(next.getAttribute('aria-label')).toBe('Next image')
 
+    await act(async () => next.click())
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect(el.querySelector('[data-lightbox-root]')).toBeNull()
+    expect(useStore.getState().detailTaskId).toBe(newer.id)
+    expect(dialogs.querySelector('img.saveable-image')?.getAttribute('data-image-id')).toBe('image-a')
+
+    await act(async () => dialogs.querySelector<HTMLImageElement>('img.saveable-image')!.click())
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })))
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect(useStore.getState().detailTaskId).toBe(newer.id)
+    expect(dialogs.querySelector('img.saveable-image')?.getAttribute('data-image-id')).toBe('image-late')
+
+    await act(async () => card.click())
+    await act(async () => dialogs.querySelector<HTMLImageElement>('img.saveable-image')!.click())
     await act(async () => { await applySync(newer.id) })
     expect(el.querySelector('[data-lightbox-root]')).toBeNull()
     expect(useStore.getState().lightboxImageList).toEqual([])
@@ -153,6 +167,7 @@ it('全屏预览按打开时筛选后的图库顺序跨任务切换结果图', a
       useStore.getState().setDetailTaskId(null)
       useStore.setState({ tasks: [], searchQuery: '', filterStatus: 'all', privacyMode: null })
     })
+    vi.mocked(ensureImageCached).mockReset()
     dialogs.remove()
     vi.unstubAllGlobals()
   }

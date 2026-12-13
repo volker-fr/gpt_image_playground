@@ -742,6 +742,7 @@
     "addedToQueue": "Added to queue",
     "batchPrompts": "Batch · {{promptCount}} prompts",
     "jobQueue": "Job queue",
+    "openTask": "Open task",
     "privacyModeCanceledWaitingJobs_one": "Privacy mode canceled {{count}} waiting job",
     "privacyModeCanceledWaitingJobs_other": "Privacy mode canceled {{count}} waiting jobs",
     "running": "Running",

@@ -187,10 +187,12 @@ export interface BatchProgress {
 
 export interface GalleryQueueJob {
   id: string
-  prompt: string
+  prompts: string[]
   model: string
-  promptCount: number
+  inputImages: InputImage[]
   imageIds: string[]
+  taskIds: Partial<Record<number, string>>
+  overwriteTaskId?: string
   privacyModeEpoch: number
   running: boolean
 }
@@ -489,7 +491,12 @@ export interface AgentMessage {
   createdAt: number
 }
 
-export type LightboxContext = { type: 'input' } | { type: 'gallery'; index: number; taskIds: string[] } | {
+export type LightboxContext = { type: 'input' } | {
+  type: 'gallery' | 'output'
+  originTaskId: string
+  index: number
+  outputs: { taskId: string; outputImageIndex: number }[]
+} | {
   type: 'history'
   maskTargetImageId?: string | null
   maskImageId?: string | null
