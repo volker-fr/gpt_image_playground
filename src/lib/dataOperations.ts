@@ -1,4 +1,4 @@
-import type { AgentConversation, BatchProgress, TaskRecord } from '../types'
+import type { AgentConversation, BatchProgress, GalleryQueueJob, TaskRecord } from '../types'
 import { useSettingsDataTransfer } from './dataProgress'
 import { getTaskRecoveryKind, isTaskActive } from './taskState'
 
@@ -10,8 +10,10 @@ export function hasActiveDataOperations(
   tasks: TaskRecord[],
   agentConversations: AgentConversation[],
   batchProgress?: BatchProgress | null,
+  galleryQueue: GalleryQueueJob[] = [],
 ) {
   return Boolean(batchProgress)
+    || galleryQueue.length > 0
     || tasks.some(isTaskActive)
     || agentConversations.some((conversation) => conversation.rounds.some((round) => round.status === 'running'))
 }
@@ -20,8 +22,9 @@ export function hasActiveDataOperations(
  * 关闭客户端会中断、且重启后无法恢复的操作：无法恢复的运行中任务、运行中的 Agent 轮次、数据操作，
  * 以及批量中尚未开始的提示词（运行中的任务可恢复，但剩余提示词只在内存中，关闭后会丢失）
  */
-export function hasInterruptibleOperations(tasks: TaskRecord[], agentConversations: AgentConversation[], batchProgress: BatchProgress | null) {
+export function hasInterruptibleOperations(tasks: TaskRecord[], agentConversations: AgentConversation[], batchProgress: BatchProgress | null, galleryQueue: GalleryQueueJob[] = []) {
   return dataTransfers > 0
+    || galleryQueue.some((job) => !job.running)
     || Boolean(batchProgress && batchProgress.started < batchProgress.total)
     || tasks.some((task) => task.status === 'running' && !getTaskRecoveryKind(task))
     || agentConversations.some((conversation) => conversation.rounds.some((round) => round.status === 'running'))

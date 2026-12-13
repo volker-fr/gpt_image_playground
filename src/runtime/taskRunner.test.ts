@@ -315,7 +315,7 @@ describe('task retry', () => {
     await vi.waitFor(() => expect(useStore.getState().tasks[0].status).toBe('done'))
   })
 
-  it('shows a normal completion toast after retrying a batch task in place', async () => {
+  it('queues an in-place retry behind the active batch and shows normal completion', async () => {
     const showToast = vi.fn()
     const secondRequest = deferred<Awaited<ReturnType<typeof callImageApi>>>()
     vi.mocked(callImageApi)
@@ -335,12 +335,19 @@ describe('task retry', () => {
     const failed = useStore.getState().tasks.find((item) => item.status === 'error')!
     expect(useStore.getState().batchProgress).not.toBeNull()
 
+    const retry = retryTask(failed)
     await retryTask(failed)
-    await vi.waitFor(() => expect(useStore.getState().tasks.find((item) => item.id === failed.id)?.status).toBe('done'))
-    expect(showToast).toHaveBeenCalledWith('生成完成，共 1 张图片', 'success')
+    expect(useStore.getState().galleryQueue).toMatchObject([{ prompts: ['first'], running: false }])
+    expect(useStore.getState().tasks.find((item) => item.id === failed.id)).toEqual(failed)
+    expect(callImageApi).toHaveBeenCalledTimes(2)
 
     secondRequest.resolve({ images: [], actualParams: {}, actualParamsList: [], revisedPrompts: [] })
-    await vi.waitFor(() => expect(useStore.getState().batchProgress).toBeNull())
+    await retry
+    await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(0))
+    expect(useStore.getState().batchProgress).toBeNull()
+    expect(useStore.getState().tasks.find((item) => item.id === failed.id)?.status).toBe('done')
+    expect(callImageApi).toHaveBeenCalledTimes(3)
+    expect(showToast).toHaveBeenCalledWith('生成完成，共 1 张图片', 'success')
   })
 
   it('still creates a separate task when retrying a successful one in failed-only mode', async () => {

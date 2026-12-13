@@ -1,4 +1,4 @@
-import type { AgentConversation, AgentInputDraft, InputImage, TaskRecord } from '../types'
+import type { AgentConversation, AgentInputDraft, GalleryQueueJob, InputImage, TaskRecord } from '../types'
 import { getPrivacySnapshotImageIds, type PrivacyModeState } from './privacyMode'
 
 type ImageReferenceState = {
@@ -8,6 +8,7 @@ type ImageReferenceState = {
   agentInputDrafts: Record<string, AgentInputDraft>
   agentConversations: AgentConversation[]
   privacyMode: PrivacyModeState | null
+  galleryQueue: GalleryQueueJob[]
 }
 
 export const TASK_IMAGE_ROLES = ['output', 'orig', 'partial', 'input', 'maskTarget', 'mask', 'markup'] as const
@@ -51,6 +52,9 @@ export function collectReferencedImageIds(tasks: TaskRecord[], conversations: Ag
 export function getReferencedImageIds(state: ImageReferenceState) {
   const ids = new Set(getPrivacySnapshotImageIds(state.privacyMode))
   for (const task of state.tasks) addTaskReferencedImageIds(ids, task)
+  for (const job of state.galleryQueue) {
+    for (const id of job.imageIds) ids.add(id)
+  }
   const inputs = [state.inputImages, state.galleryInputDraft?.inputImages ?? [], ...Object.values(state.agentInputDrafts).map((draft) => draft.inputImages)]
   for (const images of inputs) {
     for (const img of images) {

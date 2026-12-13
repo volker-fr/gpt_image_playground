@@ -92,6 +92,15 @@ export default function TaskMediaViewer({
     setStreamPreviewLoaded(false)
   }, [currentStreamPreviewSrc, task.id, imageIndex])
 
+  const openOutputImage = () => {
+    setLightboxImageId(currentOutputImageId, task.outputImages, null, {}, {
+      type: 'output',
+      originTaskId: task.id,
+      index: originalIndex,
+      outputs: task.outputImages.map((_, outputImageIndex) => ({ taskId: task.id, outputImageIndex })),
+    })
+  }
+
   const copyImageUrl = async (url: string) => {
     try {
       await copyTextToClipboard(url)
@@ -192,9 +201,7 @@ export default function TaskMediaViewer({
             src={previewSrc}
             data-image-id={currentOutputImageId}
             className="saveable-image max-w-[calc(100%-2rem)] max-h-[calc(100%-2rem)] object-contain cursor-pointer"
-            onClick={() =>
-              setLightboxImageId(currentOutputImageId, task.outputImages)
-            }
+            onClick={openOutputImage}
             alt=""
           />
           <div data-selectable-text className="absolute left-4 top-[15px] flex items-center gap-1.5">

@@ -10,6 +10,7 @@ import { normalizeSettings } from '../store/settingsSchema'
 import { normalizeParamsForSettings } from '../domain/image'
 import TaskCard from './TaskCard'
 import DetailModal from './DetailModal'
+import Lightbox from './Lightbox'
 
 vi.mock('../lib/imageCache', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/imageCache')>(),
@@ -63,6 +64,33 @@ async function renderImages(overrides: Partial<TaskRecord>) {
     detail: el.querySelector('[data-testid="detail"] .grid.grid-cols-2')!,
   }
 }
+
+it('退出全屏预览时在任务详情中保留当前结果图', async () => {
+  const { task } = await renderImages({
+    outputImages: ['image-a', 'image-b'],
+    outputErrors: [{ requestIndex: 1, error: 'HTTP 500' }],
+  })
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+  })
+  try {
+    await act(async () => root.render(<><DetailModal /><Lightbox /></>))
+    await act(async () => el.querySelector<HTMLImageElement>('img.saveable-image')!.click())
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })))
+    expect(el.querySelector('[data-lightbox-root] img')?.getAttribute('data-image-id')).toBe('image-b')
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect(el.querySelector('[data-lightbox-root]')).toBeNull()
+    expect(useStore.getState().detailTaskId).toBe(task.id)
+    expect(el.querySelector('img.saveable-image')?.getAttribute('data-image-id')).toBe('image-b')
+  } finally {
+    await act(async () => {
+      useStore.getState().setLightboxImageId(null)
+      useStore.getState().setDetailTaskId(null)
+    })
+    vi.unstubAllGlobals()
+  }
+})
 
 describe('图片结果参数', () => {
   it('跨域下载受限时显示黄色成功提示并可复制原图链接', async () => {

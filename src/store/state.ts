@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, PresetConfig, AppMode, SyncConfig, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
+import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, GalleryQueueJob, PresetConfig, AppMode, SyncConfig, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SYNC_CONFIG, normalizeSyncConfig } from '../lib/syncConfig'
 import {
@@ -24,12 +24,12 @@ import { deleteCachedImage, deleteImageCacheEntry } from '../lib/imageCache'
 import { getReferencedImageIds } from '../lib/imageReferences'
 import { DEFAULT_FAVORITE_COLLECTION_ID, createDefaultFavoriteCollection, ensureDefaultFavoriteCollection, normalizeFavoriteCollections, resolveDefaultFavoriteCollectionId } from '../lib/favoriteState'
 import { type PersistedAppState, createPersistedState, migratePersistedState, normalizePersistedState } from '../lib/persistedState'
-import { getGeneratedImageCount } from '../lib/taskState'
+import { getGeneratedImageCount, getTaskOutputSlots } from '../lib/taskState'
 import { isTauri } from '../lib/platform'
 import { t } from '../lib/i18n'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { tauriStorage } from '../lib/tauriStorage'
-import { createPrivacyModeState, isPrivacyHiddenConversation, restorePrivacyInputState, type PrivacyModeState } from '../lib/privacyMode'
+import { createPrivacyModeState, isPrivacyHiddenConversation, isPrivacyHiddenTask, restorePrivacyInputState, type PrivacyModeState } from '../lib/privacyMode'
 
 export const SUPPORT_PROMPT_IMAGE_THRESHOLD = 50
 const AGENT_CONVERSATION_TITLE_MAX_LENGTH = 28
@@ -80,6 +80,10 @@ export function orderImagesWithMaskFirst(images: InputImage[], maskTargetImageId
 
 export function isAgentTask(task: TaskRecord) {
   return task.sourceMode === 'agent' || Boolean(task.agentConversationId || task.agentRoundId)
+}
+
+export function isRunningGalleryTask(task: TaskRecord) {
+  return task.status === 'running' && !isAgentTask(task)
 }
 
 export function countSuccessfulOutputImages(tasks: TaskRecord[]) {
@@ -252,6 +256,7 @@ export interface AppState {
   /** 正在进行的批量提交进度，仅保存在内存中 */
   batchProgress: BatchProgress | null
   setBatchProgress: (progress: BatchProgress | null) => void
+  galleryQueue: GalleryQueueJob[]
 
   // Agent
   agentConversations: AgentConversation[]
@@ -315,6 +320,7 @@ export interface AppState {
 
   // 界面
   detailTaskId: string | null
+  detailTaskImageIndex: number
   setDetailTaskId: (id: string | null) => void
   lightboxImageId: string | null
   lightboxImageList: string[]
@@ -737,6 +743,7 @@ export const useStore = create<AppState>()(
       setReusedTaskApiModel: (reusedTaskApiModel) => set({ reusedTaskApiModel }),
       batchProgress: null,
       setBatchProgress: (batchProgress) => set({ batchProgress }),
+      galleryQueue: [],
 
       // Agent
       agentConversations: [],
@@ -944,9 +951,10 @@ export const useStore = create<AppState>()(
 
       // 界面
       detailTaskId: null,
+      detailTaskImageIndex: 0,
       setDetailTaskId: (detailTaskId) => {
         if (detailTaskId) dismissAllTooltips()
-        set({ detailTaskId })
+        set({ detailTaskId, detailTaskImageIndex: 0 })
       },
       lightboxImageId: null,
       lightboxImageList: [],
@@ -955,12 +963,24 @@ export const useStore = create<AppState>()(
       lightboxContext: null,
       setLightboxImageId: (lightboxImageId, list, commentPrompt = null, markupIds = {}, context = null) => {
         if (lightboxImageId) dismissAllTooltips()
-        set({
-          lightboxImageId,
-          lightboxImageList: list ?? (lightboxImageId ? [lightboxImageId] : []),
-          lightboxCommentPrompt: lightboxImageId ? commentPrompt : null,
-          lightboxMarkupIds: lightboxImageId ? markupIds : {},
-          lightboxContext: lightboxImageId ? context : null,
+        set((state) => {
+          const previous = state.lightboxContext
+          const output = !lightboxImageId && previous && 'outputs' in previous && previous.originTaskId === state.detailTaskId
+            ? previous.outputs[previous.index]
+            : undefined
+          const task = output && state.tasks.find((item) => item.id === output.taskId && !isPrivacyHiddenTask(state.privacyMode, item))
+          const imageIndex = output && task ? getTaskOutputSlots(task).findIndex((slot) =>
+            slot.outputImageIndex === output.outputImageIndex && slot.imageId === state.lightboxImageId,
+          ) : -1
+
+          return {
+            lightboxImageId,
+            lightboxImageList: list ?? (lightboxImageId ? [lightboxImageId] : []),
+            lightboxCommentPrompt: lightboxImageId ? commentPrompt : null,
+            lightboxMarkupIds: lightboxImageId ? markupIds : {},
+            lightboxContext: lightboxImageId ? context : null,
+            ...(task && imageIndex >= 0 ? { detailTaskId: task.id, detailTaskImageIndex: imageIndex } : {}),
+          }
         })
       },
       sketchBoard: null,
@@ -1015,6 +1035,8 @@ export const useStore = create<AppState>()(
           })
           const stopped = state.privacyMode.stoppedBatchPrompts
           if (stopped > 0) get().showToast(t('进入隐私模式时停止了批量提交，{0} 条提示词未提交', stopped === 1 ? 'Privacy mode stopped the batch. {0} prompt was not submitted.' : 'Privacy mode stopped the batch. {0} prompts were not submitted.', stopped), 'info')
+          const stoppedJobs = state.privacyMode.stoppedGalleryJobs
+          if (stoppedJobs > 0) get().showToast(t('进入隐私模式时取消了 {0} 个待处理任务', stoppedJobs === 1 ? 'Privacy mode canceled {0} waiting job' : 'Privacy mode canceled {0} waiting jobs', stoppedJobs), 'info')
           return
         }
 
@@ -1029,6 +1051,7 @@ export const useStore = create<AppState>()(
         set({
           privacyMode,
           privacyModeEpoch: state.privacyModeEpoch + 1,
+          galleryQueue: state.galleryQueue.filter((job) => job.running),
           appMode: 'gallery',
           ...clearInputDraftState(),
           galleryInputDraft: null,
@@ -1055,6 +1078,7 @@ export const useStore = create<AppState>()(
             settingsModalEpoch: state.settingsModalEpoch + 1,
           }),
           detailTaskId: null,
+          detailTaskImageIndex: 0,
           lightboxImageId: null,
           lightboxImageList: [],
           lightboxCommentPrompt: null,

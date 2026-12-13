@@ -1,6 +1,6 @@
 import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect } from 'react'
 import { t } from '../lib/i18n'
-import { useStore, submitTask, submitAgentMessage, stopAgentResponse } from '../store'
+import { useStore, isRunningGalleryTask, submitTask, submitAgentMessage, stopAgentResponse } from '../store'
 import { getInputImageProfile, isAgentTextModel, resolveImageSpec } from '../domain/image'
 import { createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile } from '../store/settingsSchema'
 import { getApiProfileModelGroups, getCustomProviderDefinition, resolveApiProfileModel } from '../providers/profileConfig'
@@ -13,6 +13,7 @@ import { ImportIcon, LinkIcon, PlusIcon, SketchIcon } from './icons'
 import AddImageUrlsModal from './input/addImageUrlsModal'
 import ButtonTooltip from './input/buttonTooltip'
 import DragUploadOverlay from './input/dragUploadOverlay'
+import GalleryQueue from './input/galleryQueue'
 import InputBatchBars from './input/inputBatchBars'
 import InputParamsPanel from './input/inputParamsPanel'
 import PromptMentionEditor, { type PromptMentionEditorHandle } from './input/PromptMentionEditor'
@@ -39,6 +40,7 @@ export default function InputBar() {
   const setParams = useStore((s) => s.setParams)
   const setSettings = useStore((s) => s.setSettings)
   const batchProgress = useStore((s) => s.batchProgress)
+  const galleryBusy = useStore((s) => s.galleryQueue.length > 0 || s.tasks.some(isRunningGalleryTask))
   const settings = useStore((s) => s.settings)
   const reusedTaskApiProfileId = useStore((s) => s.reusedTaskApiProfileId)
   const reusedTaskApiModel = useStore((s) => s.reusedTaskApiModel)
@@ -176,8 +178,8 @@ export default function InputBar() {
   const activeAgentIsRunning = Boolean(activeAgentConversation?.rounds.some((round) => round.status === 'running'))
   const effectiveSettings = useMemo(() => createSettingsForApiProfile(settings, activeProfile), [settings, activeProfile])
   const hasSubmitApiConfig = Boolean(activeProfile.apiKey)
-  // 批量进行中暂停画廊和 Agent 的提交，需等待完成或停止后再提交
   const batchRunning = Boolean(batchProgress)
+  const queueNextSubmission = appMode === 'gallery' && (galleryBusy || batchRunning)
   const hasMask = Boolean(maskDraft)
   const imageSpec = useMemo(() => resolveImageSpec(effectiveSettings, activeProfile, params, {
     inputImageCount: inputImages.length, inputImageUrls: appMode === 'gallery' ? getInputImageUrls(inputImages, imageSourceUrls) : undefined, hasMask, agent: appMode === 'agent', formatPolicy: 'draft',
@@ -212,15 +214,14 @@ export default function InputBar() {
   // 批量进行中始终在画廊显示入口，以便查看进度和停止
   const showBatch = appMode === 'gallery' && (settings.showBatchPrompt || batchRunning)
   const batchPromptCount = useMemo(() => batchEnabled ? splitBatchPrompts(prompt).length : 0, [batchEnabled, prompt])
-  const submitButtonAriaLabel = activeAgentIsRunning
+  const submitLabel = activeAgentIsRunning
     ? t('停止生成', 'Stop generation')
-    : hasSubmitApiConfig
-    ? maskDraft ? t('遮罩编辑', 'Edit with mask') : batchEnabled ? t('批量生成 {0} 条', 'Generate batch ({0})', batchPromptCount) : t('生成图像', 'Generate image')
-    : t('请先配置 API', 'Configure API first')
+    : queueNextSubmission ? t('加入队列', 'Add to queue')
+    : maskDraft ? t('遮罩编辑', 'Edit with mask') : batchEnabled ? t('批量生成 {0} 条', 'Generate batch ({0})', batchPromptCount) : t('生成图像', 'Generate image')
+  const submitButtonAriaLabel = hasSubmitApiConfig || activeAgentIsRunning ? submitLabel : t('请先配置 API', 'Configure API first')
   const submitDisabledReason = !hasSubmitApiConfig ? t('尚未完成 API 配置，请在右上角设置中进行', 'Open Settings in the upper-right corner to finish API setup')
     : unsupportedModelReason ?? imageSpec.error ?? (loadingImages ? t('正在读取参考图', 'Loading reference images')
-    : !batchRunning ? ''
-    : appMode === 'agent' ? t('画廊批量任务进行中，请等待完成或回到画廊停止后再提交', 'A Gallery batch is running. Wait for it to finish or stop it in the Gallery.') : t('批量任务进行中，请等待完成或停止后再提交', 'A batch is running. Wait for it to finish or stop it before submitting.'))
+    : appMode === 'agent' && batchRunning ? t('画廊批量任务进行中，请等待完成或回到画廊停止后再提交', 'A Gallery batch is running. Wait for it to finish or stop it in the Gallery.') : '')
   const canSubmit = Boolean(prompt.trim() && !activeAgentIsRunning && !submitDisabledReason)
   const submitTooltipText = activeAgentIsRunning ? t('停止生成', 'Stop generation') : submitDisabledReason
   const showSubmitTooltip = submitHover && Boolean(submitTooltipText)
@@ -231,7 +232,7 @@ export default function InputBar() {
     if (appMode === 'agent') {
       void submitAgentMessage()
     } else {
-      void submitTask()
+      void submitTask({ queue: true })
     }
   }, [appMode])
   const stopActiveAgentResponse = useCallback(() => {
@@ -471,8 +472,9 @@ export default function InputBar() {
                 {isMobile && <div className="h-2" />}
               </div>
             </div>
-            <div className="flex items-center gap-2 sm:shrink-0">
+            <div className="relative flex items-center gap-2 sm:shrink-0">
               {addImageButton}
+              {appMode === 'gallery' && <GalleryQueue />}
               <div
                 className="relative flex-1 sm:flex-none"
                 onMouseEnter={() => setSubmitHover(true)}
@@ -500,7 +502,7 @@ export default function InputBar() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
                     </svg>
                   )}
-                  <span className="sm:hidden">{activeAgentIsRunning ? t('停止生成', 'Stop generation') : maskDraft ? t('遮罩编辑', 'Edit with mask') : batchEnabled ? t('批量生成 {0} 条', 'Generate batch ({0})', batchPromptCount) : t('生成图像', 'Generate image')}</span>
+                  <span className={hasSubmitApiConfig && queueNextSubmission ? '' : 'sm:hidden'}>{submitLabel}</span>
                 </button>
               </div>
             </div>

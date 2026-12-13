@@ -249,6 +249,7 @@ export async function clearData(
     const { setTasks, clearInputImages, clearMaskDraft, setSettings, setParams, showToast } = useStore.getState()
     // 清空后剩余的批量提示词已没有对应的任务、配置或图片，直接结束批量
     if (useStore.getState().batchProgress) endBatch()
+    useStore.setState({ galleryQueue: [] })
 
     if (options.clearTasks) {
       clearAllTaskRecoveries()
@@ -311,7 +312,7 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
     let savedParts = 0
     try {
       const state = useStore.getState()
-      if (options.exportTasks && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress)) throw new Error('有任务正在进行，完成或停止后再导出。')
+      if (options.exportTasks && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress, state.galleryQueue)) throw new Error('有任务正在进行，完成或停止后再导出。')
       const tasks = options.exportTasks ? await getAllTasks() : []
       const imageIds = options.exportTasks ? await getAllImageIds() : []
       const { settings, agentConversations, favoriteCollections, defaultFavoriteCollectionId } = state
@@ -527,7 +528,7 @@ export async function importData(
     const signal = startDataProgress('import', true)
     try {
       const state = useStore.getState()
-      if (options.importTasks && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress)) throw new ToastError('有任务正在进行，完成或停止后再导入')
+      if (options.importTasks && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress, state.galleryQueue)) throw new ToastError('有任务正在进行，完成或停止后再导入')
       const files = Array.isArray(input) ? input : [input]
       if (!files.length) throw new ToastError('没有选择备份文件')
       if (files.some((file) => file.size >= MAX_EXPORT_ZIP_BYTES)) {

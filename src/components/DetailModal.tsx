@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useCallback, useEffect, useState, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { usesResponsesApi } from '../domain/image/modelCatalog'
 import { useStore, reuseConfig, editOutputs, removeTask, showCodexCliPrompt, getCodexCliPromptKey } from '../store'
@@ -26,6 +26,7 @@ export default function DetailModal() {
   const language = useLanguage()
   const tasks = useStore((s) => s.tasks)
   const detailTaskId = useStore((s) => s.detailTaskId)
+  const imageIndex = useStore((s) => s.detailTaskImageIndex)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
   const lightboxOpen = useStore((s) => Boolean(s.lightboxImageId))
   const setLightboxImageId = useStore((s) => s.setLightboxImageId)
@@ -36,7 +37,7 @@ export default function DetailModal() {
   const settings = useStore((s) => s.settings)
   const dismissedCodexCliPrompts = useStore((s) => s.dismissedCodexCliPrompts)
 
-  const [imageIndex, setImageIndex] = useState(0)
+  const setImageIndex = useCallback((index: number) => useStore.setState({ detailTaskImageIndex: index }), [])
   const [now, setNow] = useState(Date.now())
   const [showRawUrlsModal, setShowRawUrlsModal] = useState(false)
   const [showRawResponseModal, setShowRawResponseModal] = useState(false)
@@ -58,10 +59,6 @@ export default function DetailModal() {
   // 大图灯箱在 #app-layer 内，打开灯箱时暂退弹窗层避免遮挡和 inert 锁定
   const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
   const layer = useDialogLayer(() => setDetailTaskId(null), 'app-dialogs', Boolean(task) && !lightboxOpen && hasDialogRoot)
-
-  useEffect(() => {
-    setImageIndex(0)
-  }, [detailTaskId])
 
   useEffect(() => {
     if (!active) return

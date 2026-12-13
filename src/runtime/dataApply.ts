@@ -115,6 +115,7 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
         })()
       : null
 
+    const detailTaskId = s.detailTaskId && visibleTaskIds.has(s.detailTaskId) ? s.detailTaskId : null
     return {
       tasks: finalTasks,
       favoriteCollections: normalizedFavorites.collections,
@@ -124,7 +125,8 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
         : null,
       selectedTaskIds: nextSelectedTaskIds,
       selectedFavoriteCollectionIds: nextSelectedFavIds,
-      detailTaskId: s.detailTaskId && visibleTaskIds.has(s.detailTaskId) ? s.detailTaskId : null,
+      detailTaskId,
+      detailTaskImageIndex: detailTaskId ? s.detailTaskImageIndex : 0,
       favoritePickerTaskIds: nextFavoritePickerTaskIds,
       agentConversations: nextConversations,
       activeAgentConversationId,

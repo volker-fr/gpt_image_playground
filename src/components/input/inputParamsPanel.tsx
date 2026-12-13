@@ -532,7 +532,6 @@ export default function InputParamsPanel({
             <span className={ROW_LABEL_CLASS}>{t('多提示词批量提交', 'Submit multiple prompts')}</span>
             <Switch
               checked={batchEnabled}
-              disabled={Boolean(batchProgress)}
               label={t('多提示词批量提交', 'Submit multiple prompts')}
               onChange={(checked) => onBatchChange({ batchPromptEnabled: checked })}
             />
@@ -549,8 +548,7 @@ export default function InputParamsPanel({
                       { label: t('排队', 'Queue'), value: 'queue' },
                       { label: t('并发', 'Parallel'), value: 'concurrent' },
                     ]}
-                    disabled={Boolean(batchProgress)}
-                    className={batchProgress ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
+                    className={SELECT_CLASS}
                   />
                 </div>
               </div>
@@ -559,7 +557,6 @@ export default function InputParamsPanel({
                   <span className={ROW_LABEL_CLASS}>{t('限制并发数', 'Limit concurrency')}</span>
                   <Switch
                     checked={batchConcurrencyLimited}
-                    disabled={Boolean(batchProgress)}
                     label={t('限制并发数', 'Limit concurrency')}
                     onChange={(checked) => onBatchChange({ batchPromptConcurrencyLimited: checked })}
                   />
@@ -572,14 +569,11 @@ export default function InputParamsPanel({
                     label={t('并发数', 'Concurrent requests')}
                     value={batchConcurrency}
                     min={1}
-                    disabled={Boolean(batchProgress)}
                     getWarning={(next) => next > DEFAULT_BATCH_PROMPT_CONCURRENCY
                       ? t(`并发数超过 ${DEFAULT_BATCH_PROMPT_CONCURRENCY} 可能导致${isTauri ? '客户端' : '浏览器'}卡顿或触发服务商限流`, `More than ${DEFAULT_BATCH_PROMPT_CONCURRENCY} parallel requests may slow down the ${isTauri ? 'client' : 'browser'} or trigger provider rate limits`)
                       : undefined}
                     onCommit={(value) => onBatchChange({ batchPromptConcurrency: value })}
-                    className={`input-field w-28 px-3 py-1.5 text-xs transition-all duration-200 ${
-                      batchProgress ? 'bg-fill-subtle opacity-50 cursor-not-allowed' : ''
-                    }`}
+                    className="input-field w-28 px-3 py-1.5 text-xs transition-all duration-200"
                   />
                 </div>
               )}

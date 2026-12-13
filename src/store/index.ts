@@ -5,7 +5,7 @@ import { bindAgentConversationPersistence } from './persistence'
 bindAgentConversationPersistence()
 setAgentRecoveryContinuationHandler(continueRecoveredAgentRound)
 
-export { useStore, deleteImageIfUnreferenced, getPersistedState, getErrorToastMessage, isAgentTask, countSuccessfulOutputImages, type SettingsTab } from './state'
+export { useStore, deleteImageIfUnreferenced, getPersistedState, getErrorToastMessage, isAgentTask, isRunningGalleryTask, countSuccessfulOutputImages, type SettingsTab } from './state'
 export {
   updateTaskInStore, getCodexCliPromptKey, showCodexCliPrompt,
   taskHasOutputErrors, taskMatchesFilterStatus, taskMatchesSearchQuery, getTaskApiProfile,

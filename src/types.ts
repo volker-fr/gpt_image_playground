@@ -185,6 +185,18 @@ export interface BatchProgress {
   finished: number
 }
 
+export interface GalleryQueueJob {
+  id: string
+  prompts: string[]
+  model: string
+  inputImages: InputImage[]
+  imageIds: string[]
+  taskIds: Partial<Record<number, string>>
+  overwriteTaskId?: string
+  privacyModeEpoch: number
+  running: boolean
+}
+
 /** 批量提交模式：排队逐条执行，或按并发数同时执行 */
 export type BatchPromptMode = 'queue' | 'concurrent'
 
@@ -480,6 +492,11 @@ export interface AgentMessage {
 }
 
 export type LightboxContext = { type: 'input' } | {
+  type: 'output'
+  originTaskId: string
+  index: number
+  outputs: { taskId: string; outputImageIndex: number }[]
+} | {
   type: 'history'
   maskTargetImageId?: string | null
   maskImageId?: string | null
