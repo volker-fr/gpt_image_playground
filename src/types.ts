@@ -185,6 +185,16 @@ export interface BatchProgress {
   finished: number
 }
 
+export interface GalleryQueueJob {
+  id: string
+  prompt: string
+  model: string
+  promptCount: number
+  imageIds: string[]
+  privacyModeEpoch: number
+  running: boolean
+}
+
 /** 批量提交模式：排队逐条执行，或按并发数同时执行 */
 export type BatchPromptMode = 'queue' | 'concurrent'
 

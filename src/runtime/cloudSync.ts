@@ -123,7 +123,7 @@ async function runCloudSyncOperation<T>(opts: {
     if (!opts.silent) state.showToast(translateSettingsMessage(configError), 'error')
     return opts.emptyResult
   }
-  if (hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress)) {
+  if (hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress, state.galleryQueue)) {
     state.showToast(translateSettingsMessage(opts.activeTaskMessage), opts.activeTaskToastType ?? 'error')
     return opts.emptyResult
   }

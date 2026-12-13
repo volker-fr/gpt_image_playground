@@ -36,7 +36,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
   const syncEnabled = useStore((s) => s.syncConfig.enabled)
-  const hasRunningOperations = useStore((s) => hasActiveDataOperations(s.tasks, s.agentConversations, s.batchProgress))
+  const hasRunningOperations = useStore((s) => hasActiveDataOperations(s.tasks, s.agentConversations, s.batchProgress, s.galleryQueue))
   const importInputRef = useRef<HTMLInputElement>(null)
   const dataTransferMode = useSettingsDataTransfer((s) => s.mode)
   const isExportingData = dataTransferMode === 'export'

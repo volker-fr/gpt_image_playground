@@ -1,4 +1,4 @@
-import type { ApiProfile, AppSettings, InputImage, TaskRecord } from '../types'
+import type { ApiProfile, AppSettings, GalleryQueueJob, InputImage, TaskRecord } from '../types'
 import { createSettingsForApiProfile, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { getCustomProviderDefinition, getProfileById, splitModelList, validateApiProfile } from '../providers/profileConfig'
 import { isPresetConfigOnlyEnabled, isPresetProfile } from '../lib/presetConfig'
@@ -16,7 +16,7 @@ import { cacheImage, deleteCachedImage, ensureImageCached } from '../lib/imageCa
 import { syncActiveInputDraft } from '../lib/inputDraftState'
 import { getNewTaskFavoritePatch, getTaskFavoriteCollectionIds } from '../lib/favoriteState'
 import { createRunningTask, createTaskErrorPatch, createTaskDonePatch, getTaskAsyncJob, getTaskLifecycle, isTaskActive } from '../lib/taskState'
-import { useStore, genId, orderImagesWithMaskFirst, isAgentTask, activeBatch, beginBatch, endBatch } from '../store/state'
+import { useStore, genId, orderImagesWithMaskFirst, isAgentTask, isRunningGalleryTask, activeBatch, beginBatch, endBatch, type AppState } from '../store/state'
 import { putTask } from '../store/persistence'
 import {
   getTaskApiProfile, getTaskApiProfileName, updateTaskInStore, showCodexCliPrompt,
@@ -26,6 +26,8 @@ import {
 } from '../store/helpers'
 import { taskExecutions, taskRequestControllers, getTaskQueueCallbacks, stopTaskRequest, pauseTaskForRecovery } from './asyncRecovery'
 import { t, translateMessage } from '../lib/i18n'
+
+let galleryQueueTail: Promise<unknown> = Promise.resolve()
 
 const syncTaskWatchdogTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -94,9 +96,19 @@ export interface SubmitInput {
   inputImageUrls: (string | null)[]
 }
 
-/** 提交新任务，返回已开始的任务 id；批量提交时等全部任务结束后才返回 */
-export async function submitTask(options: { allowFullMask?: boolean; useCurrentApiProfileWhenReusedMissing?: boolean; input?: SubmitInput } = {}): Promise<string[]> {
-  const state = useStore.getState()
+type SubmitOptions = {
+  allowFullMask?: boolean
+  useCurrentApiProfileWhenReusedMissing?: boolean
+  input?: SubmitInput
+  queue?: boolean
+}
+
+/** 提交新任务，返回已开始的任务 id；排队或批量提交时等待任务结束 */
+export function submitTask(options: SubmitOptions = {}): Promise<string[]> {
+  return submitTaskFromState(useStore.getState(), options)
+}
+
+async function submitTaskFromState(state: AppState, options: SubmitOptions): Promise<string[]> {
   const { showToast, setConfirmDialog } = state
   const input = options.input
   const settings = input?.settings ?? state.settings
@@ -119,7 +131,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
           reusedTaskApiProfileName,
           activeProfile.name,
           () => {
-            void submitTask({ ...options, useCurrentApiProfileWhenReusedMissing: true })
+            void submitTaskFromState(state, { ...options, useCurrentApiProfileWhenReusedMissing: true })
           },
         ))
         return []
@@ -171,108 +183,166 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
   const batchPrompts = input && input.prompts.length > 1
     ? input.prompts
     : normalizedSettings.showBatchPrompt && normalizedSettings.batchPromptEnabled ? splitBatchPrompts(prompt) : []
-  if (useStore.getState().batchProgress) {
+  const queue = options.queue && !input
+  if (!queue && useStore.getState().batchProgress) {
     showToast(t('taskRunner.waitForTheCurrentBatchToFinish'), 'error')
     return []
   }
-  // 检查通过后立即占位，避免后续 await 期间重复提交启动第二批
-  const batchId = batchPrompts.length ? beginBatch(batchPrompts.length) : null
 
-  let maskImageId: string | null = null
-  let maskTargetImageId: string | null = null
-
-  if (maskDraft) {
+  const job: GalleryQueueJob | null = queue ? {
+    id: genId(),
+    prompt: batchPrompts[0] ?? prompt.trim(),
+    model: activeProfile.model,
+    promptCount: batchPrompts.length || 1,
+    imageIds: orderedInputImages.flatMap((image) => image.markupImageId ? [image.id, image.markupImageId] : [image.id]),
+    privacyModeEpoch: state.privacyModeEpoch,
+    running: false,
+  } : null
+  const previous = galleryQueueTail
+  const isCanceled = () => Boolean(job && !useStore.getState().galleryQueue.some((item) => item.id === job.id))
+  const run = async () => {
+    // 直接调用的批量提交在准备图片前占位，画廊批量在轮到该任务时占位
+    let batchId = !job && batchPrompts.length ? beginBatch(batchPrompts.length) : null
     try {
-      const coverage = await validateMaskMatchesImage(maskDraft.maskDataUrl, orderedInputImages[0].dataUrl)
-      if (coverage === 'full' && !options.allowFullMask) {
-        setConfirmDialog({
-          title: t('taskRunner.editTheEntireImage'),
-          message: t('taskRunner.theMaskCoversTheEntireImageContinuing'),
-          confirmText: t('taskRunner.continue'),
-          tone: 'warning',
-          action: () => {
-            void submitTask({ allowFullMask: true })
-          },
-        })
-        endBatch(batchId)
-        return []
+      let maskImageId: string | null = null
+      let maskTargetImageId: string | null = null
+      if (maskDraft) {
+        const coverage = await validateMaskMatchesImage(maskDraft.maskDataUrl, orderedInputImages[0].dataUrl)
+        if (isCanceled()) return []
+        if (coverage === 'full' && !options.allowFullMask) {
+          setConfirmDialog({
+            title: t('taskRunner.editTheEntireImage'),
+            message: t('taskRunner.theMaskCoversTheEntireImageContinuing'),
+            confirmText: t('taskRunner.continue'),
+            tone: 'warning',
+            action: () => {
+              void submitTaskFromState(state, { ...options, allowFullMask: true })
+            },
+          })
+          return []
+        }
+        maskImageId = await storeImage(maskDraft.maskDataUrl, 'mask')
+        cacheImage(maskImageId, maskDraft.maskDataUrl)
+        maskTargetImageId = maskDraft.targetImageId
       }
-      maskImageId = await storeImage(maskDraft.maskDataUrl, 'mask')
-      cacheImage(maskImageId, maskDraft.maskDataUrl)
-      maskTargetImageId = maskDraft.targetImageId
+
+      let taskInputImages: InputImage[]
+      try {
+        taskInputImages = await persistTaskInputImages(orderedInputImages, true)
+      } catch (err) {
+        console.error('保存参考图失败', err)
+        throw new Error(t('taskRunner.couldNotSaveReferenceImage', { detail: err instanceof Error ? err.message : String(err) }))
+      }
+      if (isCanceled() || (batchId && batchId !== activeBatch?.id)) return []
+
+      if (!input) {
+        const current = useStore.getState()
+        // 保存图片期间可能已切换输入框或开始编辑下一条任务
+        if (current.appMode === state.appMode && current.privacyModeEpoch === state.privacyModeEpoch
+          && current.prompt === state.prompt && current.inputImages === state.inputImages
+          && current.maskDraft === state.maskDraft && current.params === state.params && current.settings === state.settings) {
+          if (Object.keys(prepared.draftChanges).length) current.setParams(prepared.draftChanges)
+          if (settings.clearInputAfterSubmit) {
+            current.setPrompt('')
+            current.clearInputImages()
+          }
+          current.setReusedTaskApiProfile(null)
+        }
+      }
+
+      if (job) {
+        useStore.setState((current) => ({
+          galleryQueue: current.galleryQueue.map((item) => item.id === job.id ? {
+            ...item,
+            imageIds: [...item.imageIds, ...taskInputImages.map((image) => image.id), ...(maskImageId ? [maskImageId] : [])],
+          } : item),
+        }))
+        if (useStore.getState().galleryQueue[0]?.id !== job.id) {
+          showToast(t('galleryQueue.addedToQueue'), 'success')
+        }
+        await previous
+        const galleryIsBusy = () => Boolean(activeBatch) || useStore.getState().tasks.some(isRunningGalleryTask)
+        if (galleryIsBusy() && !isCanceled()) {
+          await new Promise<void>((resolve) => {
+            const unsubscribe = useStore.subscribe(() => {
+              if (galleryIsBusy() && !isCanceled()) return
+              unsubscribe()
+              resolve()
+            })
+          })
+        }
+        if (isCanceled()) return []
+        useStore.setState((current) => ({
+          galleryQueue: current.galleryQueue.map((item) => item.id === job.id ? { ...item, running: true } : item),
+        }))
+        if (batchPrompts.length) batchId = beginBatch(batchPrompts.length)
+      }
+
+      // 命令行提交与当前界面无关，不加入收藏夹
+      const saveToFavorite = !input && normalizedSettings.saveTasksToActiveFavoriteCollection
+      const taskIds: string[] = []
+      const startTask = async (taskPrompt: string) => {
+        // 按点击提交时所在的收藏夹页决定；创建时该收藏夹已被删除则加入默认收藏夹
+        const favoritePatch = saveToFavorite
+          ? getNewTaskFavoritePatch({
+            filterFavorite: state.filterFavorite,
+            activeFavoriteCollectionId: state.activeFavoriteCollectionId,
+            favoriteCollections: useStore.getState().favoriteCollections,
+            defaultFavoriteCollectionId: useStore.getState().defaultFavoriteCollectionId,
+          })
+          : null
+        const task = createRunningTask(activeProfile, prepared, {
+          id: genId(),
+          prompt: taskPrompt,
+          createdAt: Date.now(),
+          inputImageIds: taskInputImages.map((i) => i.id),
+          maskTargetImageId,
+          maskImageId,
+          markupImageId: taskInputImages[0]?.markupImageId ?? null,
+          ...favoritePatch,
+        })
+
+        useStore.getState().setTasks([task, ...useStore.getState().tasks])
+        try {
+          await putTask(task)
+        } catch (err) {
+          useStore.setState((current) => ({ tasks: current.tasks.filter((item) => item.id !== task.id) }))
+          throw err
+        }
+        if (activeBatch && activeBatch.id === batchId) activeBatch.taskIds.add(task.id)
+        taskIds.push(task.id)
+        void executeTask(task.id, activeProfile, requestSettings, prepared, inputImageUrls)
+        return task.id
+      }
+
+      if (batchId) {
+        showToast(t('taskRunner.submittingABatchOfPrompts', { batchPromptsCount: batchPrompts.length }), 'success')
+        const limit = normalizedSettings.batchPromptMode === 'queue'
+          ? 1
+          : normalizedSettings.batchPromptConcurrencyLimited ? normalizedSettings.batchPromptConcurrency : batchPrompts.length
+        await runBatchPrompts(batchId, batchPrompts, limit, startTask)
+      } else {
+        await startTask(prompt.trim())
+        showToast(t('taskRunner.taskSubmitted'), 'success')
+      }
+      if (job) await Promise.all(taskIds.map((id) => waitForTaskSettled(id, isCanceled)))
+      return taskIds
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), 'error')
-      endBatch(batchId)
+      if (!isCanceled()) showToast(err instanceof Error ? err.message : String(err), 'error')
       return []
+    } finally {
+      endBatch(batchId)
     }
   }
 
-  let taskInputImages = orderedInputImages
-  try {
-    taskInputImages = await persistTaskInputImages(orderedInputImages, true)
-  } catch (err) {
-    console.error('保存参考图失败', err)
-    endBatch(batchId)
-    showToast(t('taskRunner.couldNotSaveReferenceImage', { detail: err instanceof Error ? err.message : String(err) }), 'error')
-    return []
-  }
-
-  if (!input && Object.keys(prepared.draftChanges).length) useStore.getState().setParams(prepared.draftChanges)
-
-  // 命令行提交与当前界面无关，不加入收藏夹
-  const saveToFavorite = !input && normalizedSettings.saveTasksToActiveFavoriteCollection
-  const taskIds: string[] = []
-  const startTask = async (taskPrompt: string) => {
-    // 按点击提交时所在的收藏夹页决定；创建时该收藏夹已被删除则加入默认收藏夹
-    const favoritePatch = saveToFavorite
-      ? getNewTaskFavoritePatch({
-        filterFavorite: state.filterFavorite,
-        activeFavoriteCollectionId: state.activeFavoriteCollectionId,
-        favoriteCollections: useStore.getState().favoriteCollections,
-        defaultFavoriteCollectionId: useStore.getState().defaultFavoriteCollectionId,
-      })
-      : null
-    const task = createRunningTask(activeProfile, prepared, {
-      id: genId(),
-      prompt: taskPrompt,
-      createdAt: Date.now(),
-      inputImageIds: taskInputImages.map((i) => i.id),
-      maskTargetImageId,
-      maskImageId,
-      markupImageId: taskInputImages[0]?.markupImageId ?? null,
-      ...favoritePatch,
-    })
-
-    useStore.getState().setTasks([task, ...useStore.getState().tasks])
-    await putTask(task)
-    if (activeBatch && activeBatch.id === batchId) activeBatch.taskIds.add(task.id)
-    taskIds.push(task.id)
-    executeTask(task.id, activeProfile, requestSettings, prepared, inputImageUrls)
-    return task.id
-  }
-
-  if (batchPrompts.length) {
-    useStore.getState().showToast(t('taskRunner.submittingABatchOfPrompts', { batchPromptsCount: batchPrompts.length }), 'success')
-  } else {
-    await startTask(prompt.trim())
-    useStore.getState().showToast(t('taskRunner.taskSubmitted'), 'success')
-  }
-
-  if (!input) {
-    if (settings.clearInputAfterSubmit) {
-      useStore.getState().setPrompt('')
-      useStore.getState().clearInputImages()
-    }
-    useStore.getState().setReusedTaskApiProfile(null)
-  }
-
-  if (batchId) {
-    const limit = normalizedSettings.batchPromptMode === 'queue'
-      ? 1
-      : normalizedSettings.batchPromptConcurrencyLimited ? normalizedSettings.batchPromptConcurrency : batchPrompts.length
-    await runBatchPrompts(batchId, batchPrompts, limit, startTask)
-  }
-  return taskIds
+  if (!job) return run()
+  const finished = Promise.resolve().then(run).finally(() => {
+    useStore.setState((current) => ({ galleryQueue: current.galleryQueue.filter((item) => item.id !== job.id) }))
+  })
+  // 准备失败的任务提前出队，后续任务仍须等前面的请求结束
+  galleryQueueTail = Promise.all([previous, finished]).then(() => undefined)
+  useStore.setState((current) => ({ galleryQueue: [...current.galleryQueue, job] }))
+  return finished
 }
 
 export function waitForTaskSettled(taskId: string, batchStopped?: () => boolean) {
@@ -593,7 +663,7 @@ export async function reuseConfig(task: TaskRecord) {
       taskProfileName,
       currentProfile.name,
       () => {
-        void submitTask({ useCurrentApiProfileWhenReusedMissing: true })
+        void submitTask({ queue: true, useCurrentApiProfileWhenReusedMissing: true })
       },
     ))
     return

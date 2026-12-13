@@ -737,6 +737,16 @@
     "theSelectedCollectionsHaveNoImages": "The selected collections have no images",
     "theSelectedTasksHaveNoImages": "The selected tasks have no images"
   },
+  "galleryQueue": {
+    "addToQueue": "Add to queue",
+    "addedToQueue": "Added to queue",
+    "batchPrompts": "Batch · {{promptCount}} prompts",
+    "jobQueue": "Job queue",
+    "privacyModeCanceledWaitingJobs_one": "Privacy mode canceled {{count}} waiting job",
+    "privacyModeCanceledWaitingJobs_other": "Privacy mode canceled {{count}} waiting jobs",
+    "running": "Running",
+    "waiting": "Waiting"
+  },
   "generalSettingsTab": {
     "addImageGenerationInstructions": "Add image generation instructions",
     "addNewTasksToTheCurrentCollection": "Add new tasks to the current collection",
@@ -1090,7 +1100,6 @@
     "switchedTo": "Switched to “{{name}}”"
   },
   "inputBar": {
-    "aBatchIsRunningWaitForIt": "A batch is running. Wait for it to finish or stop it before submitting.",
     "addImage": "Add image",
     "aGalleryBatchIsRunningWaitFor": "A Gallery batch is running. Wait for it to finish or stop it in the Gallery.",
     "configureApiFirst": "Configure API first",

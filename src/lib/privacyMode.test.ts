@@ -44,6 +44,7 @@ function sourceState() {
     reusedTaskApiModel: null,
     tasks: [task({ id: 'old', createdAt: 100 })],
     batchProgress: { total: 5, started: 2, finished: 1 },
+    galleryQueue: [],
     agentConversations: [
       conversation({ id: 'c-old', createdAt: 50, messages: [{ id: 'm', role: 'user', content: 'hi', roundId: 'r', createdAt: 50 }] }),
       conversation({ id: 'c-empty', createdAt: 60 }),
