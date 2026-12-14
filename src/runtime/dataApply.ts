@@ -30,6 +30,8 @@ export interface ApplyTaskDomainOptions {
   preferImportedActiveConversation?: boolean
   imageSourceUrlsPatch?: Record<string, string>
   importedImageIds?: string[]
+  getKeptTaskIds?: (current: TaskRecord[]) => Set<string>
+  getKeptConversationIds?: (current: AgentConversation[]) => Set<string>
 }
 
 /** 统一应用任务、收藏夹、Agent 会话、隐私模式视图与图片元数据（供 ZIP 导入与云同步共用） */
@@ -37,6 +39,9 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
   tasks: TaskRecord[]
   favoriteCollections: FavoriteCollection[]
   defaultFavoriteCollectionId: string | null
+  deletedTaskIds: string[]
+  deletedConversationIds: string[]
+  updatedTaskCount: number
 }> {
   const normalizedFavorites = normalizeLoadedFavoriteState(
     options.tasks,
@@ -44,8 +49,14 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
     options.defaultFavoriteCollectionId,
   )
   const finalTasks = normalizedFavorites.tasks
-  const deletedTaskIds = options.deletedTaskIds ?? []
-  const tasksToWrite = normalizedFavorites.changed ? finalTasks : options.tasksToPut
+  const keptTaskIdsForWrite = options.getKeptTaskIds?.(useStore.getState().tasks)
+  const deletedTaskIds = (options.deletedTaskIds ?? []).filter((id) => !keptTaskIdsForWrite?.has(id))
+  const incomingTasks = options.tasksToPut.filter((task) => !keptTaskIdsForWrite?.has(task.id))
+  const incomingTaskIds = new Set(incomingTasks.map((task) => task.id))
+  const tasksToWrite = normalizedFavorites.changed
+    ? finalTasks.filter((task, index) => !keptTaskIdsForWrite?.has(task.id)
+      && (!options.getKeptTaskIds || incomingTaskIds.has(task.id) || task !== options.tasks[index]))
+    : incomingTasks
 
   if (deletedTaskIds.length || tasksToWrite.length) {
     await commitTaskDeletion(deletedTaskIds, tasksToWrite, [])
@@ -53,22 +64,37 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
 
   const finalFavoriteIds = new Set(normalizedFavorites.collections.map((c) => c.id))
   const isValidFavoriteViewId = (id: string | null) => Boolean(id && (id === ALL_FAVORITES_COLLECTION_ID || finalFavoriteIds.has(id)))
-  const incomingConversations = options.agentConversations
-  const draftSource = options.draftSourceConversations ?? incomingConversations
+  let deletedConversationIds = options.deletedConversationIds ?? []
 
   useStore.setState((s) => {
+    const keptTaskIds = options.getKeptTaskIds?.(s.tasks)
+    const nextTasks = keptTaskIds?.size
+      ? [...finalTasks.filter((task) => !keptTaskIds.has(task.id)), ...s.tasks.filter((task) => keptTaskIds.has(task.id))]
+        .sort((a, b) => b.createdAt - a.createdAt)
+      : finalTasks
+    const keptConversationIds = options.getKeptConversationIds?.(s.agentConversations)
+    const incomingConversations = keptConversationIds?.size
+      ? options.agentConversations.filter((conv) => !keptConversationIds.has(conv.id))
+      : options.agentConversations
+    const mergedConversations = keptConversationIds?.size
+      ? [...incomingConversations, ...s.agentConversations.filter((conv) => keptConversationIds.has(conv.id))]
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+      : incomingConversations
+    deletedConversationIds = deletedConversationIds.filter((id) => !keptConversationIds?.has(id))
+    const draftSource = options.draftSourceConversations ?? incomingConversations
+
     // 保留用户尚未发送消息的新空对话，避免丢失正在编写的草稿
     const keptEmptyConversations = s.agentConversations.filter(
-      (conv) => isEmptyAgentConversation(conv) && !incomingConversations.some((item) => item.id === conv.id),
+      (conv) => isEmptyAgentConversation(conv) && !mergedConversations.some((item) => item.id === conv.id),
     )
-    const nextConversations = [...incomingConversations, ...keptEmptyConversations]
+    const nextConversations = [...mergedConversations, ...keptEmptyConversations]
 
     const nextPrivacyMode = s.privacyMode
       ? (() => {
           const hiddenTaskIds = new Set(s.privacyMode.hiddenTaskIds)
-          for (const id of options.hiddenTaskIdsToAdd ?? []) hiddenTaskIds.add(id)
+          for (const id of options.hiddenTaskIdsToAdd ?? []) if (!keptTaskIds?.has(id)) hiddenTaskIds.add(id)
           const hiddenConversationIds = new Set(s.privacyMode.hiddenConversationIds)
-          for (const id of options.hiddenConversationIdsToAdd ?? []) hiddenConversationIds.add(id)
+          for (const id of options.hiddenConversationIdsToAdd ?? []) if (!keptConversationIds?.has(id)) hiddenConversationIds.add(id)
           const snapshotActiveId = s.privacyMode.inputSnapshot.activeAgentConversationId
           const nextSnapshotActiveId = snapshotActiveId && nextConversations.some((c) => c.id === snapshotActiveId)
             ? snapshotActiveId
@@ -89,7 +115,7 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
     const visible = nextConversations.filter((item) => !isPrivacyHiddenConversation(nextPrivacyMode, item))
     const visibleIds = new Set(visible.map((item) => item.id))
     const visibleTaskIds = new Set(
-      finalTasks.filter((task) => !isPrivacyHiddenTask(nextPrivacyMode, task)).map((task) => task.id),
+      nextTasks.filter((task) => !isPrivacyHiddenTask(nextPrivacyMode, task)).map((task) => task.id),
     )
     const previousActiveId = s.activeAgentConversationId
     const activeAgentConversationId = previousActiveId && visibleIds.has(previousActiveId)
@@ -116,7 +142,7 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
       : null
 
     return {
-      tasks: finalTasks,
+      tasks: nextTasks,
       favoriteCollections: normalizedFavorites.collections,
       defaultFavoriteCollectionId: normalizedFavorites.defaultFavoriteCollectionId,
       activeFavoriteCollectionId: isValidFavoriteViewId(s.activeFavoriteCollectionId)
@@ -138,18 +164,22 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
   })
 
   await flushAgentConversations()
-  if (options.deletedConversationIds?.length) {
-    await updateAgentConversations([], options.deletedConversationIds)
+  if (deletedConversationIds.length) {
+    await updateAgentConversations([], deletedConversationIds)
   }
-  skipSupportPromptForImportedData(finalTasks)
+  const appliedTasks = useStore.getState().tasks
+  skipSupportPromptForImportedData(appliedTasks)
   if (options.importedImageIds?.length) {
     void scheduleMissingThumbnailBackfill(options.importedImageIds)
   }
 
   return {
-    tasks: finalTasks,
+    tasks: appliedTasks,
     favoriteCollections: normalizedFavorites.collections,
     defaultFavoriteCollectionId: normalizedFavorites.defaultFavoriteCollectionId,
+    deletedTaskIds,
+    deletedConversationIds,
+    updatedTaskCount: incomingTaskIds.size,
   }
 }
 

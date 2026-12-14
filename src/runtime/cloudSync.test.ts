@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { StoredImage, SyncConfig, TaskRecord } from '../types'
+import type { AgentConversation, StoredImage, SyncConfig, TaskRecord } from '../types'
 import { DEFAULT_PARAMS } from '../types'
 import { cancelDataProgress, useDataProgress } from '../lib/dataProgress'
 import { setPresetConfig } from '../lib/presetConfig'
@@ -542,15 +542,109 @@ describe('cloudSync end-to-end incremental sync', () => {
     expect(useStore.getState().tasks).toHaveLength(25)
   })
 
-  it('blocks sync during active batch queue and preserves unsent Agent draft while cleaning stale selection', async () => {
+  it('syncs settled history during a batch and preserves running and recovering tasks', async () => {
     const remote = createMemoryStorage()
-    useStore.setState({ batchProgress: { total: 3, started: 1, finished: 1 } })
-    const blocked = await syncCloudData({ reason: 'manual', configOverride: TEST_SYNC_CONFIG, storageOverride: remote })
-    expect(blocked.synced).toBe(false)
+    const batchProgress = { total: 4, started: 3, finished: 1 }
+    const done = makeTask('done', 'done', [])
+    const running: TaskRecord = { ...makeTask('running', 'running', []), status: 'running', finishedAt: null, elapsed: null }
+    const recovering: TaskRecord = {
+      ...makeTask('recovering', 'recovering', []),
+      status: 'error',
+      apiProvider: 'fal',
+      asyncJob: { kind: 'fal', jobId: 'fal-job', endpoint: 'fal-ai/example', recoverable: true },
+    }
+    for (const task of [done, running, recovering]) mockDb.tasks.set(task.id, task)
+    useStore.setState({ tasks: [running, recovering, done], batchProgress })
 
-    // 结束批量，模拟用户在 Agent 新对话中写好未发送草稿，同时选中了一个将被远端删除的任务
+    try {
+      const result = await syncCloudData({ storageOverride: remote })
+      expect(result).toMatchObject({ synced: true, uploadedTasks: 1 })
+      expect(useStore.getState().tasks).toEqual(expect.arrayContaining([running, recovering, done]))
+      expect(useStore.getState().batchProgress).toEqual(batchProgress)
+      expect(mockDb.tasks.get(running.id)).toBe(running)
+      expect(mockDb.tasks.get(recovering.id)).toBe(recovering)
+    } finally {
+      useStore.setState({ batchProgress: null })
+    }
+  })
+
+  it('preserves a result and a new batch job created after sync reads local history', async () => {
+    const remote = createMemoryStorage()
+    const previous = makeTask('previous', 'previous', [])
+    const finished = makeTask('finished', 'finished during sync', ['img1'])
+    const running: TaskRecord = { ...finished, outputImages: [], status: 'running', finishedAt: null, elapsed: null }
+    const next: TaskRecord = { ...running, id: 'next' }
+    for (const task of [previous, running]) mockDb.tasks.set(task.id, task)
+    useStore.setState({ tasks: [running, previous] })
+    const put = remote.put
+    const putSpy = vi.spyOn(remote, 'put').mockImplementation(async (key, data) => {
+      if (key.startsWith('tasks/deltas/')) {
+        mockDb.images.set('img1', { id: 'img1', dataUrl: IMG_PNG_1, createdAt: finished.createdAt, source: 'generated' })
+        mockDb.tasks.set(finished.id, finished)
+        mockDb.tasks.set(next.id, next)
+        useStore.setState({ tasks: [next, finished, previous] })
+      }
+      return put(key, data)
+    })
+
+    expect(await syncCloudData({ storageOverride: remote })).toMatchObject({ synced: true, uploadedTasks: 1 })
+    putSpy.mockRestore()
+    expect(useStore.getState().tasks).toEqual(expect.arrayContaining([next, finished, previous]))
+    expect(mockDb.tasks.get(finished.id)).toBe(finished)
+    expect(await syncCloudData({ storageOverride: remote })).toMatchObject({ synced: true, uploadedTasks: 1, uploadedImages: 1 })
+    expect(useStore.getState().tasks).toEqual(expect.arrayContaining([next, finished, previous]))
+  })
+
+  it('pulls remote history without replacing a running retry or an active Agent round', async () => {
+    const remote = createMemoryStorage()
+    const previous = makeTask('retry', 'previous result', ['reference'])
+    const remoteTask = makeTask('remote', 'another device', [])
+    const conversation: AgentConversation = {
+      id: 'agent',
+      title: 'Agent',
+      activeRoundId: 'round',
+      createdAt: previous.createdAt,
+      updatedAt: previous.createdAt,
+      rounds: [{
+        id: 'round', index: 1, parentRoundId: null, userMessageId: 'user', prompt: 'draw', inputImageIds: [],
+        outputTaskIds: [previous.id], status: 'done', error: null, createdAt: previous.createdAt, finishedAt: previous.finishedAt,
+      }],
+      messages: [{ id: 'user', role: 'user', content: 'draw', roundId: 'round', createdAt: previous.createdAt }],
+    }
+    for (const task of [previous, remoteTask]) mockDb.tasks.set(task.id, task)
+    mockDb.images.set('reference', { id: 'reference', dataUrl: IMG_PNG_1 })
+    mockDb.conversations.set(conversation.id, conversation)
+    useStore.setState({ tasks: [previous, remoteTask], agentConversations: [conversation] })
+    expect((await syncCloudData({ storageOverride: remote })).synced).toBe(true)
+
+    const running: TaskRecord = {
+      ...previous, inputImageIds: ['reference'], outputImages: [], status: 'running', finishedAt: null, elapsed: null,
+    }
+    const active: AgentConversation = {
+      ...conversation,
+      rounds: [{ ...conversation.rounds[0], status: 'running', finishedAt: null }],
+    }
+    mockDb.syncState = null
+    mockDb.tasks.delete(remoteTask.id)
+    mockDb.tasks.set(running.id, running)
+    mockDb.conversations.set(active.id, active)
+    useStore.setState({ tasks: [running], agentConversations: [active] })
+
+    const result = await syncCloudData({ storageOverride: remote })
+    expect(result).toMatchObject({ synced: true, uploadedTasks: 0, downloadedTasks: 1 })
+    expect(useStore.getState().tasks).toEqual(expect.arrayContaining([running, remoteTask]))
+    expect(useStore.getState().agentConversations[0]).toBe(active)
+    expect(mockDb.tasks.get(running.id)).toBe(running)
+    expect(mockDb.conversations.get(active.id)).toBe(active)
+    expect(await remote.list('tasks/deltas')).toHaveLength(1)
+
+    expect((await syncCloudData({ storageOverride: remote })).synced).toBe(true)
+    expect(JSON.parse(mockDb.syncState!).remoteImages).toHaveProperty('reference')
+  })
+
+  it('preserves unsent Agent draft while cleaning stale selection', async () => {
+    const remote = createMemoryStorage()
     useStore.setState({
-      batchProgress: null,
       appMode: 'agent',
       activeAgentConversationId: null,
       prompt: '草稿提示词',

@@ -107,8 +107,7 @@ async function runCloudSyncOperation<T>(opts: {
   storageOverride?: SyncStorage
   silent?: boolean
   progressTitle?: string
-  activeTaskMessage: string
-  activeTaskToastType?: 'error' | 'info'
+  activeTaskMessage?: string
   emptyResult: T
   validateExtra?: (config: SyncConfig) => string | null
   run: (ctx: CloudSyncOperationContext) => Promise<T>
@@ -123,8 +122,8 @@ async function runCloudSyncOperation<T>(opts: {
     if (!opts.silent) state.showToast(translateSettingsMessage(configError), 'error')
     return opts.emptyResult
   }
-  if (hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress)) {
-    state.showToast(translateSettingsMessage(opts.activeTaskMessage), opts.activeTaskToastType ?? 'error')
+  if (opts.activeTaskMessage && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress)) {
+    state.showToast(translateSettingsMessage(opts.activeTaskMessage), 'error')
     return opts.emptyResult
   }
 
@@ -189,10 +188,6 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
     configOverride: options.configOverride,
     storageOverride: options.storageOverride,
     silent: reason !== 'manual',
-    activeTaskMessage: reason === 'manual'
-      ? '有任务正在进行，完成或停止后再同步'
-      : '有任务正在进行，已跳过启动自动同步',
-    activeTaskToastType: reason === 'manual' ? 'error' : 'info',
     emptyResult,
     validateExtra: (cfg) => (hasSyncContentSelected(cfg, presetConfigOnly) ? null : '请至少选择一项同步内容'),
     run: async ({ config, storage, concurrency, scopeKey, signal }) => {
@@ -363,15 +358,12 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
         throwIfAborted(signal)
         updateDataProgress('应用到本地数据')
 
-        if (taskResult) {
-          await applySyncedTaskDomain(taskResult.applyPayload)
-        }
+        const downloadedTasks = taskResult ? await applySyncedTaskDomain(taskResult.applyPayload) : 0
         if (settingsResult?.mergedSettings) {
           nextBaseline = applySyncedSettingsAndCalibrateBaseline(settingsResult.mergedSettings, nextBaseline)
         }
 
         const uploadedTasks = taskResult?.uploadedTasks ?? 0
-        const downloadedTasks = taskResult?.downloadedTasks ?? 0
         const uploadedImages = taskResult?.uploadedImages ?? 0
         const downloadedImages = taskResult?.downloadedImages ?? 0
         const settingsUpdated = settingsResult?.settingsUpdated ?? false
