@@ -8,12 +8,13 @@ import { useSwipeSelect } from '../hooks/useSwipeSelect'
 import { formatImageRatio } from '../lib/size'
 import { getImageActualParams } from '../lib/imageActualParams'
 import { getParamDisplay, ActualValueBadge } from '../lib/paramDisplay'
+import { getApiProfileDisplayName } from '../lib/profileDisplay'
 import { DEFAULT_FAL_MODEL, DEFAULT_IMAGES_MODEL } from '../providers/profileConfig'
 import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
 import { getTaskPromptText } from '../lib/promptImageMentions'
 import { CheckIcon, CloseIcon, CodeIcon, EditIcon, ExclamationIcon, FavoriteIcon, HistoryIcon, ImageIcon, RefreshIcon, SparklesIcon, SpinnerIcon, TransparentBgIcon, TrashIcon } from './icons'
 import { TooltipButton } from './TooltipButton'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 interface Props {
   task: TaskRecord
@@ -34,6 +35,7 @@ export default function TaskCard({
   isSelected,
   disableSwipe,
 }: Props) {
+  useLanguage()
   const [thumbSrc, setThumbSrc] = useState<string>('')
   const [coverRatio, setCoverRatio] = useState<string>('')
   const [coverSize, setCoverSize] = useState<string>('')
@@ -138,11 +140,12 @@ export default function TaskCard({
   const showPendingPrompt = isAgentTaskPromptPending(task)
   const showN = !isAgentTask && (task.params.n > 1 || nDisplay.isMismatch)
   const outputSuccessCount = getGeneratedImageCount(task)
-  const outputWarning = task.outputErrors?.length ? t('部分失败', 'Partially failed') : task.remoteOutputs?.length
-    ? (task.outputImages.length ? t('已生成，部分图片未下载', 'Generated, some images could not be downloaded') : t('已生成，图片未下载', 'Generated, images could not be downloaded')) : ''
+  const outputWarning = task.outputErrors?.length ? t('common.partiallyFailed') : task.remoteOutputs?.length
+    ? (task.outputImages.length ? t('taskCard.generatedSomeImagesCouldNotBeDownloaded') : t('taskCard.generatedImagesCouldNotBeDownloaded')) : ''
 
   const defaultModelForProvider = task.apiProvider === 'fal' ? DEFAULT_FAL_MODEL : DEFAULT_IMAGES_MODEL
   const showModel = task.apiModel && task.apiModel !== defaultModelForProvider
+  const profileName = task.apiProfileName && getApiProfileDisplayName({ id: task.apiProfileId ?? '', name: task.apiProfileName })
   const isInterrupted = phase === 'error' && task.error === '已停止生成。'
 
   return (
@@ -222,7 +225,7 @@ export default function TaskCard({
               />
               {streamPreviewLoaded && (
                 <span className="absolute top-1.5 right-1.5 flex items-center gap-1 rounded bg-blue-500 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm sm:text-xs">
-                  {t('预览', 'Preview')}
+                  {t('taskCard.preview')}
                 </span>
               )}
             </>
@@ -230,14 +233,14 @@ export default function TaskCard({
           {task.status === 'running' && (!streamPreviewSrc || !streamPreviewLoaded) && (
             <div className="flex flex-col items-center gap-2">
               <SpinnerIcon className="w-8 h-8 text-blue-400 animate-spin" />
-              <span className="text-xs text-fg-faint">{t('生成中...', 'Generating…')}</span>
+              <span className="text-xs text-fg-faint">{t('taskCard.generating')}</span>
             </div>
           )}
           {phase === 'recovering' && (
             <div className="flex flex-col items-center gap-1 px-2">
               <RefreshIcon className="w-7 h-7 text-yellow-400" />
               <span className="text-xs text-yellow-500 text-center leading-tight">
-                {t('重连中', 'Reconnecting')}
+                {t('common.reconnecting')}
               </span>
             </div>
           )}
@@ -245,7 +248,7 @@ export default function TaskCard({
             <div className="flex flex-col items-center gap-1 px-2">
               <ExclamationIcon className={`w-7 h-7 ${isInterrupted ? 'text-yellow-400' : 'text-red-400'}`} />
               <span className={`text-xs text-center leading-tight ${isInterrupted ? 'text-yellow-500' : 'text-red-400'}`}>
-                {isInterrupted ? t('已停止', 'Stopped') : t('失败', 'Failed')}
+                {isInterrupted ? t('taskCard.stopped') : t('common.failed')}
               </span>
             </div>
           )}
@@ -300,12 +303,12 @@ export default function TaskCard({
           <div className="flex-1 min-h-0 mb-2 overflow-hidden">
             {showPendingPrompt ? (
               <div className="leading-relaxed">
-                <p className="text-sm text-fg-body">{t('正在生成……', 'Generating…')}</p>
-                <p className="mt-1 text-xs text-fg-muted">{t('输入内容将在响应完成时接收', 'The input will be available when the response finishes')}</p>
+                <p className="text-sm text-fg-body">{t('common.generating')}</p>
+                <p className="mt-1 text-xs text-fg-muted">{t('common.theInputWillBeAvailableWhenThe')}</p>
               </div>
             ) : (
               <p className="text-sm text-fg-body leading-relaxed line-clamp-3">
-                {getTaskPromptText(task.prompt, task.inputImageIds.length) || t('(无提示词)', '(No prompt)')}
+                {getTaskPromptText(task.prompt, task.inputImageIds.length) || t('common.noPrompt')}
               </p>
             )}
           </div>
@@ -320,11 +323,11 @@ export default function TaskCard({
               onTouchCancel={(e) => e.stopPropagation()}
             >
               {/* API Name */}
-              {(task.apiProfileName || task.apiProvider) && (
+              {(profileName || task.apiProvider) && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-fg-secondary text-xs flex-shrink-0">
                   <CodeIcon className="w-3 h-3 flex-shrink-0 text-fg-faint" />
                   <span className="truncate max-w-[8rem]">
-                    {task.apiProfileName || task.apiProvider}
+                    {profileName || task.apiProvider}
                   </span>
                 </span>
               )}
@@ -343,7 +346,7 @@ export default function TaskCard({
                   <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                   </svg>
-                  {t('局部重绘', 'Inpainting')}
+                  {t('taskCard.inpainting')}
                 </span>
               )}
               {task.markupImageId && (
@@ -351,38 +354,38 @@ export default function TaskCard({
                   <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="8" strokeWidth={2} />
                   </svg>
-                  {t('标注编辑', 'Annotated edit')}
+                  {t('taskCard.annotatedEdit')}
                 </span>
               )}
               {/* Transparent background */}
               {showTransparentOutput && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs flex-shrink-0">
                   <TransparentBgIcon className="w-3 h-3 flex-shrink-0" />
-                  {t('透明背景', 'Transparent background')}
+                  {t('common.transparentBackground')}
                 </span>
               )}
               {/* Params: only show if not default or mismatch */}
               {task.params.aspect_ratio && task.params.aspect_ratio !== 'auto' && task.params.aspect_ratio !== 'custom' && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
-                  <span className="text-fg-faint">{t('比例', 'Aspect ratio')}</span>
-                  {ratioDisplay.isMismatch ? <ActualValueBadge value={ratioDisplay.displayValue} className="px-1 rounded-sm" tooltip={t('图片实际值', 'Actual image value')} /> : <span className="text-fg-secondary">{ratioDisplay.displayValue}</span>}
+                  <span className="text-fg-faint">{t('common.aspectRatio')}</span>
+                  {ratioDisplay.isMismatch ? <ActualValueBadge value={ratioDisplay.displayValue} className="px-1 rounded-sm" tooltip={t('common.actualImageValue')} /> : <span className="text-fg-secondary">{ratioDisplay.displayValue}</span>}
                 </span>
               )}
               {task.params.resolution && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
-                  <span className="text-fg-faint">{t('分辨率', 'Resolution')}</span>
-                  {resolutionDisplay.isMismatch ? <ActualValueBadge value={resolutionDisplay.displayValue} className="px-1 rounded-sm" tooltip={t('图片实际值', 'Actual image value')} /> : <span className="text-fg-secondary">{resolutionDisplay.displayValue}</span>}
+                  <span className="text-fg-faint">{t('common.resolution')}</span>
+                  {resolutionDisplay.isMismatch ? <ActualValueBadge value={resolutionDisplay.displayValue} className="px-1 rounded-sm" tooltip={t('common.actualImageValue')} /> : <span className="text-fg-secondary">{resolutionDisplay.displayValue}</span>}
                 </span>
               )}
               {task.params.thinking_level && task.params.thinking_level !== 'auto' && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
-                  <span className="text-fg-faint">{t('思考等级', 'Thinking level')}</span>
+                  <span className="text-fg-faint">{t('common.thinkingLevel')}</span>
                   <span className="text-fg-secondary">{task.params.thinking_level}</span>
                 </span>
               )}
               {(task.params.google_search || task.params.image_search) && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
-                  <span className="text-fg-faint">{t('搜索', 'Search')}</span>
+                  <span className="text-fg-faint">{t('common.search')}</span>
                   <span className="text-fg-secondary">
                     {[task.params.google_search ? 'Google Search' : null, task.params.image_search ? 'Image Search' : null].filter(Boolean).join(' · ')}
                   </span>
@@ -390,31 +393,31 @@ export default function TaskCard({
               )}
               {showQuality && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
-                  <span className="text-fg-faint">{t('质量', 'Quality')}</span>
+                  <span className="text-fg-faint">{t('common.quality')}</span>
                   {qualityDisplay.isMismatch ? <ActualValueBadge value={qualityDisplay.displayValue} className="px-1 rounded-sm" /> : <span className="text-fg-secondary">{qualityDisplay.displayValue}</span>}
                 </span>
               )}
               {showComplexity && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
-                  <span className="text-fg-faint">{t('复杂度', 'Complexity')}</span>
+                  <span className="text-fg-faint">{t('common.complexity')}</span>
                   <span className="text-fg-secondary">{task.params.complexity}</span>
                 </span>
               )}
               {showSize && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
-                  <span className="text-fg-faint">{t('尺寸', 'Size')}</span>
-                  {sizeDisplay.isMismatch ? <ActualValueBadge value={sizeDisplay.displayValue} className="px-1 rounded-sm" tooltip={t('图片实际值', 'Actual image value')} /> : <span className="text-fg-secondary">{sizeDisplay.displayValue}</span>}
+                  <span className="text-fg-faint">{t('common.size')}</span>
+                  {sizeDisplay.isMismatch ? <ActualValueBadge value={sizeDisplay.displayValue} className="px-1 rounded-sm" tooltip={t('common.actualImageValue')} /> : <span className="text-fg-secondary">{sizeDisplay.displayValue}</span>}
                 </span>
               )}
               {showFormat && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
-                  <span className="text-fg-faint">{t('格式', 'Format')}</span>
+                  <span className="text-fg-faint">{t('common.format')}</span>
                   {formatDisplay.isMismatch ? <ActualValueBadge value={formatDisplay.displayValue} className="px-1 rounded-sm" /> : <span className="text-fg-secondary">{formatDisplay.displayValue}</span>}
                 </span>
               )}
               {showN && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
-                  <span className="text-fg-faint">{t('数量', 'Count')}</span>
+                  <span className="text-fg-faint">{t('common.count')}</span>
                   {nDisplay.isMismatch ? <ActualValueBadge value={nDisplay.displayValue} className="px-1 rounded-sm" /> : <span className="text-fg-secondary">{nDisplay.displayValue}</span>}
                 </span>
               )}
@@ -431,7 +434,7 @@ export default function TaskCard({
             >
               {(phase === 'error' || (task.status === 'done' && settings.alwaysShowRetryButton)) && (
                 <TooltipButton
-                  tooltip={t('重试任务', 'Retry task')}
+                  tooltip={t('common.retryTask')}
                   onClick={() => retryTask(task)}
                   className="p-1.5 rounded-md hover:bg-tint-blue text-fg-faint hover:text-blue-500 transition"
                 >
@@ -440,7 +443,7 @@ export default function TaskCard({
               )}
               {!privacyMode && (
                 <TooltipButton
-                  tooltip={task.isFavorite ? t('编辑收藏夹', 'Edit collections') : t('收藏任务', 'Add to collection')}
+                  tooltip={task.isFavorite ? t('common.editCollections') : t('common.addToCollection')}
                   onClick={() => openFavoritePicker([task.id])}
                   className={`p-1.5 rounded-md transition ${
                     task.isFavorite
@@ -452,7 +455,7 @@ export default function TaskCard({
                 </TooltipButton>
               )}
               <TooltipButton
-                tooltip={t('复用配置', 'Reuse settings')}
+                tooltip={t('common.reuseSettings')}
                 onClick={onReuse}
                 className="p-1.5 rounded-md hover:bg-tint-blue text-fg-faint hover:text-blue-500 transition"
               >
@@ -471,7 +474,7 @@ export default function TaskCard({
                 </svg>
               </TooltipButton>
               <TooltipButton
-                tooltip={t('编辑输出', 'Edit output')}
+                tooltip={t('common.editOutput')}
                 onClick={onEditOutputs}
                 className="p-1.5 rounded-md hover:bg-tint-green text-fg-faint hover:text-green-500 transition disabled:opacity-30"
                 disabled={!task.outputImages?.length}
@@ -479,7 +482,7 @@ export default function TaskCard({
                 <EditIcon className="w-4 h-4" />
               </TooltipButton>
               <TooltipButton
-                tooltip={t('删除任务', 'Delete task')}
+                tooltip={t('common.deleteTask')}
                 onClick={onDelete}
                 className="p-1.5 rounded-md hover:bg-danger-hover text-fg-faint hover:text-tone-red transition"
               >

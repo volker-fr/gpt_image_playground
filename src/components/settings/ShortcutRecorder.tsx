@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { setShortcutRecording } from '../../hooks/usePrivacyMode'
 import { formatShortcut, getShortcutFromEvent } from '../../lib/keyboardShortcut'
 import { SETTING_ACTION_BUTTON_CLASS } from './settingFields'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 const IS_MAC = navigator.userAgent.includes('Mac')
 // 全局监听会拦截快捷键的默认行为，不能占用全选、复制、粘贴、剪切、撤销和重做
@@ -18,6 +18,7 @@ interface ShortcutRecorderProps {
 }
 
 export default function ShortcutRecorder({ value, defaultValue, onChange }: ShortcutRecorderProps) {
+  useLanguage()
   const [recording, setRecording] = useState(false)
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
@@ -57,16 +58,16 @@ export default function ShortcutRecorder({ value, defaultValue, onChange }: Shor
             : 'btn-secondary text-fg-body'
         }`}
       >
-        {recording ? t('请按下快捷键', 'Press a shortcut') : value ? formatShortcut(value, IS_MAC) : t('未设置', 'Not set')}
+        {recording ? t('shortcutRecorder.pressAShortcut') : value ? formatShortcut(value, IS_MAC) : t('shortcutRecorder.notSet')}
       </button>
       {value !== defaultValue && (
         <button type="button" onClick={() => onChange(defaultValue)} className={SETTING_ACTION_BUTTON_CLASS}>
-          {t('默认', 'Default')}
+          {t('common.default')}
         </button>
       )}
       {value && (
         <button type="button" onClick={() => onChange('')} className={SETTING_ACTION_BUTTON_CLASS}>
-          {t('清除', 'Clear')}
+          {t('common.clear')}
         </button>
       )}
     </div>

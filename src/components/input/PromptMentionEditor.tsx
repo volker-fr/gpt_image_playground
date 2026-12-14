@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import type { AgentConversation } from '../../types'
 import { useStore } from '../../store'
 import { getAgentInputHistory } from '../../lib/agentConversationState'
 import { ensureImageCached, getCachedImage } from '../../lib/imageCache'
-import { getAtImageQuery, getImageMentionLabel, getPromptIndexFromVisibleIndex, getPromptMentionParts, imageMentionMatches, insertImageMentionAtVisibleRange, insertTextMentionAtVisibleRange, isCursorInSelectedImageMention, stripImageMentionMarkers } from '../../lib/promptImageMentions'
+import { formatMentionDisplayLabel, formatPromptMentionsForDisplay, getAtImageQuery, getImageMentionLabel, getPromptIndexFromVisibleIndex, getPromptMentionParts, getSelectedTextMentionLabel, imageMentionMatches, insertImageMentionAtVisibleRange, insertTextMentionAtVisibleRange, isCursorInSelectedImageMention, stripImageMentionMarkers } from '../../lib/promptImageMentions'
 import { collectAgentRoundOutputImageSlots } from '../../lib/agentImageReferences'
 import { getContentEditableCursor, getContentEditablePlainText, getContentEditableSelection, getMentionTagHtml, setContentEditableCursor, setContentEditableSelection, syncMentionTagSelection } from '../../lib/contentEditableMentions'
 import { useVisibleTasks } from '../../hooks/usePrivacyMode'
@@ -15,11 +15,13 @@ type AtImageOption =
   | { type: 'input'; key: string; label: string; imageId: string; dataUrl: string; imageIndex: number }
   | { type: 'agent-output'; key: string; label: string; imageId: string; insertText: string }
 
-function agentImageMentionMatches(query: string, label: string) {
+function agentImageMentionMatches(query: string, label: string, displayLabel: string) {
   const normalized = query.trim().toLowerCase()
   if (!normalized) return true
-  const normalizedLabel = label.toLowerCase()
-  return normalizedLabel.includes(normalized) || normalizedLabel.replace(/^@/, '').includes(normalized)
+  return [label, displayLabel].some((value) => {
+    const lower = value.toLowerCase()
+    return lower.includes(normalized) || lower.replace(/^@/, '').includes(normalized)
+  })
 }
 
 function AtImageOptionThumb({ option }: { option: AtImageOption }) {
@@ -69,6 +71,7 @@ export default function PromptMentionEditor({
   ref, imagesRef, activeAgentConversation, isMobile, mobileCollapsed, promptExpanded,
   onToggleExpanded, promptPlaceholder, canSubmit, onSubmit,
 }: Props) {
+  const language = useLanguage()
   const prompt = useStore((s) => s.prompt)
   const setPrompt = useStore((s) => s.setPrompt)
   const inputImages = useStore((s) => s.inputImages)
@@ -99,22 +102,22 @@ export default function PromptMentionEditor({
     setPrompt(getContentEditablePlainText(el))
   }, [setPrompt])
   const visiblePrompt = stripImageMentionMarkers(prompt)
-  const agentOutputImageOptions = useMemo<AtImageOption[]>(() => {
+  const agentOutputImageOptions = useMemo<Extract<AtImageOption, { type: 'agent-output' }>[]>(() => {
     if (!activeAgentConversation) return []
     return getAgentInputHistory(activeAgentConversation, agentEditingRoundId).flatMap((round) =>
       collectAgentRoundOutputImageSlots(round, tasks).flatMap((imageId, imageIndex) => {
         if (!imageId) return []
-        const label = `@第${round.index}轮图${imageIndex + 1}`
+        const insertText = `@第${round.index}轮图${imageIndex + 1}`
         return {
           type: 'agent-output' as const,
           key: `agent-output:${round.id}:${imageIndex}:${imageId}`,
-          label,
+          label: formatMentionDisplayLabel(insertText, language),
           imageId,
-          insertText: label,
+          insertText,
         }
       }),
     )
-  }, [activeAgentConversation, agentEditingRoundId, tasks])
+  }, [activeAgentConversation, agentEditingRoundId, language, tasks])
   const atImageSourceCount = inputImages.length + agentOutputImageOptions.length
   const atImageQuery = isCursorInSelectedImageMention(prompt, cursorPos)
     ? null
@@ -125,13 +128,13 @@ export default function PromptMentionEditor({
           .map((img, index) => ({
             type: 'input',
             key: `input:${img.id}:${index}`,
-            label: getImageMentionLabel(index),
+            label: formatMentionDisplayLabel(getImageMentionLabel(index), language),
             imageId: img.id,
             dataUrl: img.dataUrl,
             imageIndex: index,
           } satisfies AtImageOption))
           .filter((option) => imageMentionMatches(atImageQuery.query, option.imageIndex)),
-        ...agentOutputImageOptions.filter((option) => agentImageMentionMatches(atImageQuery.query, option.label)),
+        ...agentOutputImageOptions.filter((option) => agentImageMentionMatches(atImageQuery.query, option.insertText, option.label)),
       ]
     : []
   const showAtImageMenu = !atImageMenuDismissed && atImageOptions.length > 0
@@ -149,7 +152,7 @@ export default function PromptMentionEditor({
     if (el) {
       el.focus()
       setContentEditableSelection(el, query.start, cursor)
-      if (document.execCommand('insertHTML', false, getMentionTagHtml(mentionText))) {
+      if (document.execCommand('insertHTML', false, getMentionTagHtml(formatMentionDisplayLabel(mentionText, language), getSelectedTextMentionLabel(mentionText)))) {
         setContentEditableCursor(el, nextCursor)
         syncPromptFromContentEditable()
         return
@@ -167,7 +170,7 @@ export default function PromptMentionEditor({
         setContentEditableCursor(textareaRef.current, next.cursor)
       }
     }, 0)
-  }, [atImageSourceCount, prompt, setPrompt, syncPromptFromContentEditable])
+  }, [atImageSourceCount, language, prompt, setPrompt, syncPromptFromContentEditable])
 
   const insertPromptTextAtSelection = useCallback((text: string) => {
     const el = textareaRef.current
@@ -214,7 +217,8 @@ export default function PromptMentionEditor({
       if (el) {
         el.focus()
         setContentEditableSelection(el, selection.start, selection.end)
-        if (document.execCommand('insertHTML', false, getMentionTagHtml(getImageMentionLabel(idx)))) {
+        const mentionText = getImageMentionLabel(idx)
+        if (document.execCommand('insertHTML', false, getMentionTagHtml(formatMentionDisplayLabel(mentionText, language), getSelectedTextMentionLabel(mentionText)))) {
           syncPromptFromContentEditable()
           return
         }
@@ -229,7 +233,7 @@ export default function PromptMentionEditor({
         }
       }, 0)
     },
-  }), [prompt, setPrompt, syncPromptFromContentEditable])
+  }), [language, prompt, setPrompt, syncPromptFromContentEditable])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     // 兼容某些输入法：用 Enter 确认候选字时会额外派发 Enter keydown，
@@ -302,8 +306,8 @@ export default function PromptMentionEditor({
 
     const promptStart = getPromptIndexFromVisibleIndex(prompt, selection.start)
     const promptEnd = getPromptIndexFromVisibleIndex(prompt, selection.end)
-    const text = stripImageMentionMarkers(prompt.slice(promptStart, promptEnd))
-    const copyText = /^\s*@图\d+\s*$/.test(text) ? text.trim() : text
+    const text = formatPromptMentionsForDisplay(prompt.slice(promptStart, promptEnd), language)
+    const copyText = /^\s*(?:@图\d+|@Image \d+)\s*$/.test(text) ? text.trim() : text
 
     e.preventDefault()
     e.clipboardData.setData('text/plain', copyText)
@@ -364,14 +368,14 @@ export default function PromptMentionEditor({
     const html = prompt
       ? parts.map((part) =>
           part.type === 'mention'
-            ? getMentionTagHtml(part.text, part.mentionText)
+            ? getMentionTagHtml(formatMentionDisplayLabel(part.text, language), part.mentionText ?? getSelectedTextMentionLabel(part.text))
             : part.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         ).join('')
       : ''
     if (el.innerHTML !== html) {
       el.innerHTML = html
     }
-  }, [prompt, inputImages])
+  }, [prompt, inputImages, language])
 
   // 补 <br> 哨兵避免 pre-wrap 吃掉行尾 \n，同时不影响纯文本读取。
   useEffect(() => {
@@ -387,11 +391,11 @@ export default function PromptMentionEditor({
     } else if (!needSentinel && hasSentinel) {
       last.remove()
     }
-  }, [prompt, inputImages])
+  }, [prompt, inputImages, language])
 
   useEffect(() => {
     adjustTextareaHeight()
-  }, [prompt, inputImages, adjustTextareaHeight, isMobile, mobileCollapsed, promptExpanded])
+  }, [prompt, inputImages, language, promptPlaceholder, adjustTextareaHeight, isMobile, mobileCollapsed, promptExpanded])
 
   // 监听 selectionchange 更新光标位置（onSelect 在 contentEditable 下不可靠）
   useEffect(() => {
@@ -443,7 +447,7 @@ export default function PromptMentionEditor({
     <div className={`relative grid sm:[contain:inline-size]${promptExpanded ? ' min-h-0 flex-1' : ''}`}>
       {showAtImageMenu && (
         <div style={{ left: `${menuLeft}px` }} className="popover-panel absolute bottom-full z-50 mb-2 w-64 overflow-hidden rounded-2xl p-1.5">
-          <div className="px-2 pb-1 pt-0.5 text-[11px] text-fg-faint">{t('选择图片引用', 'Choose an image reference')}</div>
+          <div className="px-2 pb-1 pt-0.5 text-[11px] text-fg-faint">{t('promptMentionEditor.chooseAnImageReference')}</div>
           <div className="max-h-56 overflow-y-auto custom-scrollbar">
             {atImageOptions.map((option, optionIndex) => (
               <button
@@ -462,7 +466,7 @@ export default function PromptMentionEditor({
               >
                 <AtImageOptionThumb option={option} />
                 <span className="min-w-0 flex-1 truncate font-medium">{option.label}</span>
-                {option.type === 'agent-output' && <span className="shrink-0 rounded bg-fill px-1.5 py-0.5 text-[10px] text-fg-muted">{t('历史', 'History')}</span>}
+                {option.type === 'agent-output' && <span className="shrink-0 rounded bg-fill px-1.5 py-0.5 text-[10px] text-fg-muted">{t('promptMentionEditor.history')}</span>}
               </button>
             ))}
           </div>
@@ -536,7 +540,7 @@ export default function PromptMentionEditor({
           onMouseEnter={() => setClearPromptHover(true)}
           onMouseLeave={() => setClearPromptHover(false)}
         >
-          <ButtonTooltip visible={clearPromptHover} text={t('清空文本', 'Clear text')} />
+          <ButtonTooltip visible={clearPromptHover} text={t('promptMentionEditor.clearText')} />
           <button
             type="button"
             onClick={() => {
@@ -544,7 +548,7 @@ export default function PromptMentionEditor({
               handleClearPrompt()
             }}
             className="modal-close flex items-center justify-center transition-all duration-200 focus:outline-none"
-            aria-label={t('清空文本', 'Clear text')}
+            aria-label={t('promptMentionEditor.clearText')}
           >
             <CloseIcon className="w-3.5 h-3.5" />
           </button>
@@ -556,7 +560,7 @@ export default function PromptMentionEditor({
           onMouseEnter={() => setExpandPromptHover(true)}
           onMouseLeave={() => setExpandPromptHover(false)}
         >
-          <ButtonTooltip visible={expandPromptHover} text={promptExpanded ? t('恢复输入框', 'Restore input size') : t('展开输入框', 'Expand input')} />
+          <ButtonTooltip visible={expandPromptHover} text={promptExpanded ? t('promptMentionEditor.restoreInputSize') : t('common.expandInput')} />
           <button
             type="button"
             onClick={() => {
@@ -564,7 +568,7 @@ export default function PromptMentionEditor({
               onToggleExpanded()
             }}
             className="flex items-center justify-center rounded-md p-1 text-fg-faint transition-colors hover:bg-fill hover:text-fg-secondary focus:outline-none"
-            aria-label={promptExpanded ? t('恢复输入框', 'Restore input size') : t('展开输入框', 'Expand input')}
+            aria-label={promptExpanded ? t('promptMentionEditor.restoreInputSize') : t('common.expandInput')}
             aria-pressed={promptExpanded}
           >
             {promptExpanded ? <CollapseIcon className="h-4 w-4" /> : <ExpandIcon className="h-4 w-4" />}

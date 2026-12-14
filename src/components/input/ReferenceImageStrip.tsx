@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { t, translateMessage } from '../../lib/i18n'
+import { t, translateMessage, useLanguage } from '../../lib/i18n'
 import { useStore } from '../../store'
 import { getImageComments } from '../../lib/promptImageMentions'
 import { createMaskPreviewDataUrl } from '../../lib/canvasImage'
@@ -24,6 +24,7 @@ interface Props {
 export default function ReferenceImageStrip({
   imagesRef, isMobile, mobileCollapsed, inputImageLimit, inputLimitHint, maskDisabledReason, onInsertMention,
 }: Props) {
+  useLanguage()
   const prompt = useStore((s) => s.prompt)
   const inputImages = useStore((s) => s.inputImages)
   const removeInputImage = useStore((s) => s.removeInputImage)
@@ -210,10 +211,10 @@ export default function ReferenceImageStrip({
     const overLimit = idx >= inputImageLimit
     const maskUnavailable = isMaskTarget && Boolean(maskDisabledReason)
     const imageHintText = maskUnavailable
-      ? t('{0}，可点击图片，在预览中移除遮罩', '{0}. Open the image preview to remove the mask.', translateMessage(maskDisabledReason ?? ''))
+      ? t('referenceImageStrip.openTheImagePreviewToRemoveThe', { value: translateMessage(maskDisabledReason ?? '') })
       : overLimit
       ? inputLimitHint
-      : isMaskTarget ? t('遮罩图必须为第 1 张图', 'The masked image must come first') : ''
+      : isMaskTarget ? t('referenceImageStrip.theMaskedImageMustComeFirst') : ''
     const displaySrc = isMaskTarget && maskPreviewUrl ? maskPreviewUrl : img.dataUrl
     const isImageDragging = imageDragIndex === idx
     const isLast = idx === inputImages.length - 1
@@ -403,7 +404,7 @@ export default function ReferenceImageStrip({
           {img.markupImageId && <MarkupOverlay key={img.markupImageId} imageId={img.markupImageId} />}
           {isMaskTarget && (
             <span className="img-tag-badge">
-              MASK
+              {t('common.maskBadge')}
             </span>
           )}
           {commentCount > 0 && <CommentBadge count={commentCount} className={isMaskTarget ? 'left-1 top-[18px]' : 'left-1 top-1'} />}
@@ -420,7 +421,7 @@ export default function ReferenceImageStrip({
               }
               setLightboxImageId(img.id, inputImages.map((i) => i.id), prompt, Object.fromEntries(inputImages.map((i) => [i.id, i.markupImageId])), { type: 'input' })
             }}
-            aria-label={t('查看参考图', 'View reference image')}
+            aria-label={t('referenceImageStrip.viewReferenceImage')}
           >
             <EyeIcon className="w-5 h-5 text-white" />
           </button>
@@ -441,20 +442,21 @@ export default function ReferenceImageStrip({
   }
   const clearAllButton = (
     <TooltipButton
-      tooltip={maskTargetImage ? t('清空遮罩主图、参考图和遮罩', 'Clear the masked image, reference images, and mask') : t('清空全部参考图', 'Clear all reference images')}
+      tooltip={maskTargetImage ? t('referenceImageStrip.clearTheMaskedImageReferenceImagesAnd') : t('referenceImageStrip.clearAllReferenceImages')}
       onClick={() =>
         setConfirmDialog({
-          title: maskTargetImage ? t('清空全部输入图', 'Clear all input images') : t('清空参考图', 'Clear reference images'),
+          title: maskTargetImage ? t('referenceImageStrip.clearAllInputImages') : t('referenceImageStrip.clearReferenceImages'),
           message: maskTargetImage
-            ? t('确定要清空遮罩主图、{0} 张参考图和当前遮罩吗？', 'Clear the masked image, {0} reference image(s), and the current mask?', referenceImages.length)
-            : t('确定要清空全部 {0} 张参考图吗？', 'Clear all reference images ({0})?', inputImages.length),
+            ? t('referenceImageStrip.clearTheMaskedImageReferenceImageS', { count: referenceImages.length })
+            : t('referenceImageStrip.clearAllReferenceImages2', { inputImagesCount: inputImages.length }),
+          tone: 'danger',
           action: () => clearInputImages(),
         })
       }
       className="w-[52px] h-[52px] rounded-xl border border-dashed border-gray-300 dark:border-white/[0.08] flex flex-col items-center justify-center gap-0.5 text-fg-faint hover:text-tone-red hover:border-red-300 hover:bg-danger-hover transition-all cursor-pointer flex-shrink-0"
     >
       <TrashIcon className="w-4 h-4" />
-      <span className="text-[8px] leading-none">{maskTargetImage ? t('清空全部', 'Clear all') : t('清空', 'Clear')}</span>
+      <span className="text-[8px] leading-none">{maskTargetImage ? t('referenceImageStrip.clearAll') : t('referenceImageStrip.clear')}</span>
     </TooltipButton>
   )
 
@@ -466,7 +468,7 @@ export default function ReferenceImageStrip({
         className="max-h-[min(140px,25dvh)] sm:max-h-[min(204px,30dvh)] overflow-y-auto overflow-x-hidden overscroll-y-contain custom-scrollbar [scrollbar-gutter:stable]"
         onScroll={hideImageHint}
         role="region"
-        aria-label={t('参考图', 'Reference images')}
+        aria-label={t('common.referenceImages')}
         tabIndex={0}
       >
         <div className="grid grid-cols-[repeat(auto-fill,52px)] justify-between gap-x-2 gap-y-3 p-2.5">
@@ -496,7 +498,7 @@ export default function ReferenceImageStrip({
       </div>
       {mobileCollapsed && (
         <div className="text-xs text-fg-faint mb-2 ml-1">
-          {maskDraft ? t('1 张遮罩主图 · {0} 张参考图', 'Masked image · References: {0}', referenceImages.length) : t('{0} 张参考图', 'Reference images: {0}', inputImages.length)}
+          {maskDraft ? t('referenceImageStrip.maskedImageReferences', { referenceImagesCount: referenceImages.length }) : t('referenceImageStrip.referenceImages', { inputImagesCount: inputImages.length })}
         </div>
       )}
     </>

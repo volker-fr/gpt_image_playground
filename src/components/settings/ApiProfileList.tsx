@@ -2,14 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApiProfile, AppSettings } from '../../types'
 import { DEFAULT_DROPDOWN_MAX_HEIGHT, DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownMaxHeight } from '../../lib/dropdown'
 import { getDefaultPresetProfileId, getPresetProfileIds, isPresetConfigDeletionPrevented, isPresetConfigOnlyEnabled } from '../../lib/presetConfig'
+import { getApiProfileDisplayName } from '../../lib/profileDisplay'
+import { getApiProviderDisplayLabel } from '../../lib/providerDisplay'
 import { applyApiProfileDeletion, newId } from '../../lib/settingsActions'
-import { createDefaultOpenAIProfile, getApiProviderLabel, getDefaultApiProfileId } from '../../providers/profileConfig'
+import { createDefaultOpenAIProfile, getDefaultApiProfileId } from '../../providers/profileConfig'
 import { useStore } from '../../store'
 import { normalizeSettings } from '../../store/settingsSchema'
 import { reorderById, useVerticalDragReorder } from '../../hooks/useVerticalDragReorder'
 import { ChevronDownIcon, CopyIcon, DragHandleIcon, LinkIcon, PlusIcon, TrashIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 interface ApiProfileListProps {
   draft: AppSettings
@@ -19,6 +21,7 @@ interface ApiProfileListProps {
 }
 
 export default function ApiProfileList({ draft, activeProfile, commitSettings, onCopyImportUrl }: ApiProfileListProps) {
+  useLanguage()
   const dismissPresetProfile = useStore((s) => s.dismissPresetProfile)
   const reusedTaskApiProfileId = useStore((s) => s.reusedTaskApiProfileId)
   const setReusedTaskApiProfile = useStore((s) => s.setReusedTaskApiProfile)
@@ -36,6 +39,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
     : draft.profiles
   const profileMenuDisabled = presetConfigOnly && visibleProfiles.length <= 1
   const defaultProfileId = getDefaultPresetProfileId() ?? getDefaultApiProfileId(draft)
+  const activeProfileName = getApiProfileDisplayName(activeProfile)
 
   const reorder = useVerticalDragReorder({
     disabled: presetConfigOnly || !showProfileMenu,
@@ -91,7 +95,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
       ...activeProfile,
       id: newId(activeProfile.provider === 'openai' ? 'openai' : 'profile'),
       isDefault: undefined,
-      name: `${activeProfile.name}（复制）`,
+      name: t('apiProfileList.copiedProfileName', { name: activeProfileName }),
     })
   }
 
@@ -115,10 +119,10 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
   return (
     <>
       <div className="mb-1.5 flex items-center gap-1.5">
-        <span className="block text-sm text-fg-secondary">{t('当前配置', 'Current configuration')}</span>
+        <span className="block text-sm text-fg-secondary">{t('apiProfileList.currentConfiguration')}</span>
         <TooltipButton
-          tooltip={t('复制导入 URL', 'Copy import URL')}
-          ariaLabel={t(`复制导入配置「${activeProfile.name}」的 URL`, `Copy import URL for “${activeProfile.name}”`)}
+          tooltip={t('apiProfileList.copyImportUrl')}
+          ariaLabel={t('apiProfileList.copyImportUrlFor', { activeProfileName })}
           onClick={() => confirmCopyProfileImportUrl(activeProfile)}
           className="flex h-5 w-5 items-center justify-center rounded-md text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
         >
@@ -126,8 +130,8 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
         </TooltipButton>
         {!presetConfigOnly && (
           <TooltipButton
-            tooltip={t('复制当前配置', 'Duplicate current configuration')}
-            ariaLabel={t(`复制一份配置「${activeProfile.name}」`, `Duplicate configuration “${activeProfile.name}”`)}
+            tooltip={t('apiProfileList.duplicateCurrentConfiguration')}
+            ariaLabel={t('apiProfileList.duplicateConfiguration', { activeProfileName })}
             onClick={duplicateActiveProfile}
             className="flex h-5 w-5 items-center justify-center rounded-md text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
           >
@@ -148,9 +152,9 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
           className={`flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-transparent bg-fill px-3 py-2 text-sm text-fg-body outline-none transition ${profileMenuDisabled ? 'cursor-not-allowed opacity-70' : 'hover:bg-fill-hover'}`}
         >
           <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 truncate">{activeProfile.name}</span>
+            <span className="min-w-0 truncate">{activeProfileName}</span>
             <span className="shrink-0 rounded bg-tint-blue px-1.5 py-0.5 text-[10px] font-medium text-tone-blue">
-              {getApiProviderLabel(draft, activeProfile.provider)}
+              {getApiProviderDisplayLabel(draft, activeProfile.provider)}
             </span>
           </span>
           <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${showProfileMenu ? 'rotate-180' : ''}`} />
@@ -168,7 +172,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                   }}
                   className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-tone-blue transition-colors hover:bg-tint-blue"
                 >
-                  <span className="truncate font-semibold">{t('创建新配置', 'Create configuration')}</span>
+                  <span className="truncate font-semibold">{t('apiProfileList.createConfiguration')}</span>
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center">
                     <PlusIcon className="h-4 w-4" />
                   </span>
@@ -176,6 +180,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
               )}
               <div>
                 {visibleProfiles.map((profile) => {
+                  const profileName = getApiProfileDisplayName(profile)
                   const isDefaultProfile = profile.id === defaultProfileId
                   const isPresetProfile = presetProfileIds.has(profile.id)
                   const isDragged = reorder.draggedId === profile.id
@@ -202,22 +207,22 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                         {!presetConfigOnly && (
                           <div
                             {...reorder.getHandleProps(profile.id)}
-                            aria-label={t('拖拽排序', 'Drag to reorder')}
+                            aria-label={t('common.dragToReorder')}
                             className="flex cursor-grab active:cursor-grabbing items-center justify-center text-fg-faint opacity-60 transition-opacity hover:opacity-100 touch-none select-none"
                           >
                             <DragHandleIcon className="h-3.5 w-3.5" />
                           </div>
                         )}
-                        <span className="min-w-0 truncate">{profile.name}</span>
+                        <span className="min-w-0 truncate">{profileName}</span>
                         <span className={`rounded px-1.5 py-0.5 text-[10px] shrink-0 ${profile.id === activeProfile.id ? 'bg-tint-blue-strong text-tone-blue-strong' : 'bg-fill text-fg-muted'}`}>
-                          {getApiProviderLabel(draft, profile.provider)}
+                          {getApiProviderDisplayLabel(draft, profile.provider)}
                         </span>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1">
                         <TooltipButton
-                          tooltip={t('复制导入 URL', 'Copy import URL')}
-                          ariaLabel={t(`复制导入配置「${profile.name}」的 URL`, `Copy import URL for “${profile.name}”`)}
+                          tooltip={t('apiProfileList.copyImportUrl')}
+                          ariaLabel={t('apiProfileList.copyImportUrlFor2', { profileName })}
                           stopPropagation
                           onClick={(e) => {
                             e.preventDefault()
@@ -230,15 +235,16 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                         </TooltipButton>
                         {!presetConfigOnly && (isDefaultProfile || draft.profiles.length > 1) && (
                           <TooltipButton
-                            tooltip={isPresetProfile && presetDeletionPrevented ? t('预置配置不可删除', 'Preset configurations can’t be deleted') : t('删除配置', 'Delete configuration')}
+                            tooltip={isPresetProfile && presetDeletionPrevented ? t('apiProfileList.presetConfigurationsCanTBeDeleted') : t('apiProfileList.deleteConfiguration')}
                             disabled={isPresetProfile && presetDeletionPrevented}
                             showOnClick={isPresetProfile && presetDeletionPrevented}
                             stopPropagation
                             onClick={(e) => {
                               e.preventDefault()
                               setConfirmDialog({
-                                title: t('删除配置', 'Delete configuration'),
-                                message: t(`确定要删除配置「${profile.name}」吗？`, `Delete the configuration “${profile.name}”?`),
+                                title: t('apiProfileList.deleteConfiguration'),
+                                message: t('apiProfileList.deleteTheConfiguration', { profileName }),
+                                tone: 'danger',
                                 action: () => deleteProfile(profile.id),
                               })
                             }}

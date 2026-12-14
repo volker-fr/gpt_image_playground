@@ -3,9 +3,10 @@ import { updateTasksFavoriteCollections, useStore } from '../../store'
 import { FavoriteIcon } from '../icons'
 import { FavoriteCollectionListModal } from './FavoriteCollectionListModal'
 import { getInitialCheckedCollectionIds } from './favoriteUtils'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 export function FavoriteCollectionPickerModal() {
+  useLanguage()
   const taskIds = useStore((s) => s.favoritePickerTaskIds)
   const tasks = useStore((s) => s.tasks)
   const collections = useStore((s) => s.favoriteCollections)
@@ -28,10 +29,10 @@ export function FavoriteCollectionPickerModal() {
       title={(
         <>
           <FavoriteIcon filled className="h-5 w-5 shrink-0 text-yellow-500" />
-          {t('保存到收藏夹', 'Save to collections')}
+          {t('favoriteCollectionPickerModal.saveToCollections')}
         </>
       )}
-      description={t('取消勾选会将任务从对应的收藏夹中移除。', 'Uncheck a collection to remove the task from it.')}
+      description={t('favoriteCollectionPickerModal.uncheckACollectionToRemoveTheTask')}
       selection={{
         checkedIds,
         onToggle: (id, checked) => {

@@ -5,9 +5,10 @@ import { isPrivacyHiddenTask } from '../lib/privacyMode'
 import { ChevronLeftIcon, CollectionManageIcon, FavoriteIcon, SearchIcon, TrashIcon } from './icons'
 import Select from './Select'
 import { TooltipButton } from './TooltipButton'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 export default function SearchBar() {
+  useLanguage()
   const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const searchQuery = useStore((s) => s.searchQuery)
@@ -35,7 +36,7 @@ export default function SearchBar() {
   const privacyMode = useStore((s) => Boolean(s.privacyMode))
   const inCollectionOverview = filterFavorite && !activeFavoriteCollectionId
   const isFailedFilter = filterStatus === 'error'
-  const favoriteTooltip = activeFavoriteCollectionId ? t('返回收藏夹', 'Back to collections') : filterFavorite ? t('退出收藏夹', 'Leave collection') : t('收藏夹', 'Collections')
+  const favoriteTooltip = activeFavoriteCollectionId ? t('searchBar.backToCollections') : filterFavorite ? t('searchBar.leaveCollection') : t('searchBar.collections')
 
   useEffect(() => {
     const handleDocumentMouseDown = (event: MouseEvent) => {
@@ -79,10 +80,10 @@ export default function SearchBar() {
     if (failedTaskCount === 0) return
 
     setConfirmDialog({
-      title: t('清除失败记录', 'Clear failed results'),
-      message: t('确定清除筛选范围内的失败记录吗？\n纯失败任务会被删除；部分失败任务只会清除失败标记，保留已成功图片。共 {0} 条记录。', 'Clear failures in the current filter?\nTasks with no successful images will be deleted. Successful images from partially failed tasks will be kept. Affected tasks: {0}.', failedTaskCount),
-      confirmText: t('清除', 'Clear'),
-      cancelText: t('取消', 'Cancel'),
+      title: t('searchBar.clearFailedResults'),
+      message: t('searchBar.clearFailuresInTheCurrentFilterTasks', { failedTaskCount }),
+      confirmText: t('common.clear'),
+      cancelText: t('common.cancel'),
       tone: 'danger',
       action: () => clearFailedTasks(failedTaskIds),
     })
@@ -112,7 +113,7 @@ export default function SearchBar() {
         )}
         {inCollectionOverview && (
           <TooltipButton
-            tooltip={t('管理收藏夹', 'Manage collections')}
+            tooltip={t('common.manageCollections')}
             onClick={openManageCollectionsModal}
             className="p-2.5 rounded-xl border border-transparent bg-fill text-fg-faint hover:bg-fill-hover transition-all"
           >
@@ -121,22 +122,23 @@ export default function SearchBar() {
         )}
         {!inCollectionOverview && (
           <>
-            <div className="relative w-[88px]">
+            <div className="relative w-max min-w-[5.25rem] max-w-[9rem] shrink-0">
               <Select
+                fitOptions
                 value={filterStatus}
                 onChange={handleStatusChange}
                 options={[
-                  { label: t('全部', 'All'), value: 'all' },
-                  { label: t('已完成', 'Completed'), value: 'done' },
-                  { label: t('生成中', 'Generating'), value: 'running' },
-                  { label: t('失败', 'Failed'), value: 'error' },
+                  { label: t('common.all'), value: 'all' },
+                  { label: t('searchBar.completed'), value: 'done' },
+                  { label: t('searchBar.generating'), value: 'running' },
+                  { label: t('common.failed'), value: 'error' },
                 ]}
                 className="px-3 py-2.5 rounded-xl border border-transparent bg-fill hover:bg-fill-hover text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition"
               />
             </div>
             {isFailedFilter && (
               <TooltipButton
-                tooltip={failedCount > 0 ? t('清除 {0} 条失败记录', 'Clear {0} failed tasks', failedCount) : t('没有失败记录', 'No failed tasks')}
+                tooltip={failedCount > 0 ? t('searchBar.clearFailedTasks', { count: failedCount }) : t('searchBar.noFailedTasks')}
                 onClick={handleClearFailed}
                 disabled={failedCount === 0}
                 className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-transparent bg-fill text-fg-faint transition-all hover:bg-fill-hover hover:text-fg-secondary focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-fill disabled:hover:text-fg-faint"
@@ -154,7 +156,7 @@ export default function SearchBar() {
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           type="text"
-          placeholder={inCollectionOverview ? t('搜索收藏夹名称...', 'Search collections…') : t('搜索提示词、参数...', 'Search prompts and parameters…')}
+          placeholder={inCollectionOverview ? t('searchBar.searchCollections') : t('searchBar.searchPromptsAndParameters')}
           className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-transparent bg-fill text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition"
         />
       </div>

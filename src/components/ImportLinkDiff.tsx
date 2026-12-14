@@ -1,5 +1,5 @@
 import type { describeImportLink, ImportLinkDiffValue } from '../lib/importLink'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 import { useTooltip } from '../hooks/useTooltip'
 import ViewportTooltip from './ViewportTooltip'
 
@@ -9,10 +9,7 @@ const valueClass = (value: ImportLinkDiffValue) => `min-w-0 break-all ${value.hi
 /** 地址变了而继续使用已保存的 Key 时，标题旁的提示图标；气泡通过 portal 显示，不会被滚动区域裁切 */
 function KeyReuseHint() {
   const tooltip = useTooltip()
-  const keyReuseHint = t(
-    '将继续使用该配置已保存的 API Key，并发送到新的 API 地址，请确认该地址可信。',
-    'The saved API key will be sent to the new API URL. Make sure you trust that address.',
-  )
+  const keyReuseHint = t('importLinkDiff.theSavedApiKeyWillBeSent')
   return (
     <button
       type="button"
@@ -38,6 +35,7 @@ function KeyReuseHint() {
 
 /** 导入确认框中的配置变化，按上下 diff 展示；文本均已在 describeImportLink 中做过安全处理，这里只按原样显示 */
 export default function ImportLinkDiff({ desc }: { desc: ReturnType<typeof describeImportLink> }) {
+  useLanguage()
   return (
     <div className="space-y-3 text-sm">
       {desc.notes.map((note) => (
@@ -77,12 +75,12 @@ export default function ImportLinkDiff({ desc }: { desc: ReturnType<typeof descr
           </div>
           {group.warnings && group.warnings.length > 0 && (
             <div className="mt-2.5 rounded-xl bg-amber-500/[0.1] px-2.5 py-2 text-xs leading-relaxed text-amber-700 dark:bg-amber-500/[0.14] dark:text-amber-400/90">
-              <div className="font-medium">{t('包含不支持的模型：', 'Unsupported models:')}</div>
+              <div className="font-medium">{t('importLinkDiff.unsupportedModels')}</div>
               <ul className="mt-1 space-y-1">
                 {group.warnings.map((warning, warningIdx) => (
                   <li key={`${warning.label}-${warning.model}-${warningIdx}`} className="break-all">
-                    <span className="text-fg-muted">{warning.label}{t('：', ': ')}</span>
-                    <code className="font-mono">{warning.model}</code>{t('（{0}）', ' ({0})', warning.reason)}
+                    <span className="text-fg-muted">{warning.label}{t('importLinkDiff.separator')}</span>
+                    <code className="font-mono">{warning.model}</code>{t('importLinkDiff.reason', { reason: warning.reason })}
                   </li>
                 ))}
               </ul>

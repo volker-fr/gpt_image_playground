@@ -1,23 +1,24 @@
-import { useMemo, useRef } from 'react'
-import { useStore, reuseConfig, editOutputs, removeTask, taskMatchesFilterStatus, taskMatchesSearchQuery } from '../store'
-import { ALL_FAVORITES_COLLECTION_ID, getTaskFavoriteCollectionIds } from '../lib/favoriteState'
+import { useRef } from 'react'
+import { Trans } from 'react-i18next'
+import type { TaskRecord } from '../types'
+import { useStore, reuseConfig, editOutputs, removeTask } from '../store'
 import { getPageScrollTop } from '../lib/pageScroll'
 import { isMac, isTauri } from '../lib/platform'
 import { getIndexesInRect } from '../lib/virtualGrid'
 import { useDragSelect } from '../hooks/useDragSelect'
+import { useFilteredGalleryTasks } from '../hooks/useFilteredGalleryTasks'
 import { useVirtualGrid } from '../hooks/useVirtualGrid'
 import { useVisibleTasks } from '../hooks/usePrivacyMode'
 import { ImageIcon } from './icons'
 import TaskCard from './TaskCard'
-import { t } from '../lib/i18n'
+import { i18n, t, useLanguage } from '../lib/i18n'
 
 export default function TaskGrid() {
+  useLanguage()
   const tasks = useVisibleTasks()
+  const filteredTasks = useFilteredGalleryTasks()
   const searchQuery = useStore((s) => s.searchQuery)
-  const filterStatus = useStore((s) => s.filterStatus)
   const filterFavorite = useStore((s) => s.filterFavorite)
-  const activeFavoriteCollectionId = useStore((s) => s.activeFavoriteCollectionId)
-  const defaultFavoriteCollectionId = useStore((s) => s.defaultFavoriteCollectionId)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const setShowSettings = useStore((s) => s.setShowSettings)
@@ -28,19 +29,6 @@ export default function TaskGrid() {
   const lastToastTimeRef = useRef(0)
   const suppressClickUntil = useRef(0)
 
-  const filteredTasks = useMemo(() => {
-    const sorted = [...tasks].sort((a, b) => b.createdAt - a.createdAt)
-    const q = searchQuery.trim().toLowerCase()
-
-    return sorted.filter((t) => {
-      if (filterFavorite) {
-        if (!t.isFavorite) return false
-        if (activeFavoriteCollectionId && activeFavoriteCollectionId !== ALL_FAVORITES_COLLECTION_ID && !getTaskFavoriteCollectionIds(t, defaultFavoriteCollectionId).includes(activeFavoriteCollectionId)) return false
-      }
-      if (!taskMatchesFilterStatus(t, filterStatus)) return false
-      return taskMatchesSearchQuery(t, q)
-    })
-  }, [tasks, searchQuery, filterStatus, filterFavorite, activeFavoriteCollectionId, defaultFavoriteCollectionId])
   // 框选回调经由 ref 读取最新列表
   const filteredTasksRef = useRef(filteredTasks)
   filteredTasksRef.current = filteredTasks
@@ -60,7 +48,7 @@ export default function TaskGrid() {
       if (now - lastToastTimeRef.current <= 3000) return
       lastToastTimeRef.current = now
       const keyName = isMac ? '⌘' : 'Ctrl'
-      useStore.getState().showToast(t('松开 {0} 键使用滚轮，或拖至边缘自动滚动', 'Release {0} to use the scroll wheel, or drag to the edge to scroll', keyName), 'info')
+      useStore.getState().showToast(t('taskGrid.releaseToUseTheScrollWheelOr', { keyName }), 'info')
     },
     getHitIds: (rect) => {
       if (!gridRef.current) return []
@@ -78,10 +66,11 @@ export default function TaskGrid() {
     },
   })
 
-  const handleDelete = (task: typeof tasks[0]) => {
+  const handleDelete = (task: TaskRecord) => {
     setConfirmDialog({
-      title: t('删除任务', 'Delete task'),
-      message: t('确定要删除这个任务吗？关联的图片资源也会被清理（如果没有其他任务引用）。', 'Delete this task? Images used only by this task will also be deleted.'),
+      title: t('common.deleteTask'),
+      message: t('common.deleteThisTaskImagesUsedOnlyBy'),
+      tone: 'danger',
       action: () => removeTask(task),
     })
   }
@@ -90,21 +79,27 @@ export default function TaskGrid() {
     return (
       <div className="text-center py-20 text-fg-faint">
         {searchQuery || filterFavorite ? (
-          <p className="text-sm">{t('没有找到匹配的任务', 'No matching tasks')}</p>
+          <p className="text-sm">{t('taskGrid.noMatchingTasks')}</p>
         ) : (
           <>
             <ImageIcon className="w-16 h-16 mx-auto mb-4 text-fg-disabled" strokeWidth={1} />
-            <p className="text-sm">{t('输入提示词开始生成图片', 'Enter a prompt to generate an image')}</p>
+            <p className="text-sm">{t('taskGrid.enterAPromptToGenerateAnImage')}</p>
             {isTauri && !tasks.length && (
               <p className="mt-3 text-xs">
-                {t('从网页版迁移：在网页版的', 'To migrate from the web app, open its ')}<strong className="font-semibold">{t('「设置 → 数据管理」', 'Settings → Data Management')}</strong>{t('中导出备份，再', ', export a backup, then ')}
-                <button
-                  type="button"
-                  onClick={() => setShowSettings(true, 'data')}
-                  className="mx-0.5 text-tone-blue hover:text-tone-blue-strong hover:underline"
-                >
-                  {t('在这里导入', 'import it here')}
-                </button>
+                <Trans
+                  i18n={i18n}
+                  i18nKey="taskGrid.webMigrationHint"
+                  components={{
+                    strong: <strong className="font-semibold" />,
+                    importBtn: (
+                      <button
+                        type="button"
+                        onClick={() => setShowSettings(true, 'data')}
+                        className="mx-0.5 text-tone-blue hover:text-tone-blue-strong hover:underline"
+                      />
+                    ),
+                  }}
+                />
               </p>
             )}
           </>
@@ -136,7 +131,7 @@ export default function TaskGrid() {
                   return
                 }
 
-                setDetailTaskId(task.id)
+                setDetailTaskId(task.id, { type: 'gallery' })
               }}
               onReuse={() => reuseConfig(task)}
               onEditOutputs={() => editOutputs(task)}

@@ -8,14 +8,14 @@ import { isRecord } from '../../lib/isRecord'
 import { isTauri } from '../../lib/platform'
 import { getPresetProfileIds, isPresetConfigOnlyEnabled, isPresetProviderLocked } from '../../lib/presetConfig'
 import { buildCustomProvider } from '../../lib/settingsActions'
-import { CUSTOM_PROVIDER_LLM_PROMPT, DEFAULT_CUSTOM_PROVIDER_JSON, serializeCustomProviderManifest } from '../../lib/settingsCustomProvider'
+import { getCustomProviderLlmPrompt, getDefaultCustomProviderJson, serializeCustomProviderManifest } from '../../lib/settingsCustomProvider'
 import { findEquivalentApiProfile, importCustomProviderSettingsFromJson, mergeImportedSettings } from '../../providers/presetMerge'
 import { isPristineNewOpenAIProfile, switchApiProfileProvider } from '../../providers/profileConfig'
 import { useStore } from '../../store'
 import { normalizeSettings } from '../../store/settingsSchema'
 import { CloseIcon, LinkIcon, SpinnerIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { createSettingsErrorDialog } from '../../lib/settingsMessages'
 
 interface CustomProviderModalProps {
@@ -43,10 +43,11 @@ function getImportedProfileFromMergedSettings(
 export default function CustomProviderModal({
   draft, activeProfile, provider, commitSettings, onImportSettings, onClose,
 }: CustomProviderModalProps) {
+  const language = useLanguage()
   const restorePresetProvider = useStore((s) => s.restorePresetProvider)
   const showToast = useStore((s) => s.showToast)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
-  const [json, setJson] = useState(() => provider ? serializeCustomProviderManifest(provider) : DEFAULT_CUSTOM_PROVIDER_JSON)
+  const [json, setJson] = useState(() => provider ? serializeCustomProviderManifest(provider) : getDefaultCustomProviderJson(language))
   const [isImportingJson, setIsImportingJson] = useState(false)
   const editingCustomProviderId = provider?.id ?? null
 
@@ -63,7 +64,7 @@ export default function CustomProviderModal({
         })
         commitSettings(nextDraft)
         onClose()
-        showToast(t('服务商配置已更新', 'Provider configuration updated'), 'success')
+        showToast(t('customProviderModal.providerConfigurationUpdated'), 'success')
         return
       }
 
@@ -77,16 +78,16 @@ export default function CustomProviderModal({
       commitSettings(nextDraft)
       onClose()
     } catch (err) {
-      setConfirmDialog(createSettingsErrorDialog(editingCustomProviderId ? t('无法保存自定义服务商', 'Could not save custom provider') : t('无法创建自定义服务商', 'Could not create custom provider'), err))
+      setConfirmDialog(createSettingsErrorDialog(editingCustomProviderId ? t('customProviderModal.couldNotSaveCustomProvider') : t('customProviderModal.couldNotCreateCustomProvider'), err))
     }
   }
 
   const copyCustomProviderLlmPrompt = async () => {
     try {
-      await copyTextToClipboard(CUSTOM_PROVIDER_LLM_PROMPT)
-      showToast(t('LLM 生成提示词已复制', 'Prompt copied'), 'success')
+      await copyTextToClipboard(getCustomProviderLlmPrompt(language))
+      showToast(t('customProviderModal.promptCopied'), 'success')
     } catch (err) {
-      showToast(getClipboardFailureMessage(t('复制 LLM 生成提示词失败', 'Could not copy the prompt'), err), 'error')
+      showToast(getClipboardFailureMessage(t('customProviderModal.couldNotCopyThePrompt'), err), 'error')
     }
   }
 
@@ -96,7 +97,7 @@ export default function CustomProviderModal({
       // 客户端中 navigator.clipboard.readText 会弹出 WebView2 的剪贴板权限框，改由插件读取；剪贴板为空或不是文本时插件抛英文错误，按空处理
       const text = isTauri ? await readText().catch(() => '') : await navigator.clipboard.readText()
       if (!text.trim()) {
-        showToast(t('剪贴板为空', 'Clipboard is empty'), 'error')
+        showToast(t('customProviderModal.clipboardIsEmpty'), 'error')
         return
       }
       const imported = importCustomProviderSettingsFromJson(text, draft.customProviders)
@@ -120,18 +121,18 @@ export default function CustomProviderModal({
         for (const provider of imported.customProviders) restorePresetProvider(provider.id)
         onImportSettings(nextDraft)
         onClose()
-        showToast(shouldReplaceActiveProfile ? t('已覆盖当前空配置', 'Replaced the current empty configuration') : switchedToExistingProfile ? t('已存在相同配置，已切换到已有配置', 'This configuration already exists. Switched to it.') : t('JSON 配置已导入并切换', 'Imported and switched to the JSON configuration'), 'success')
+        showToast(shouldReplaceActiveProfile ? t('customProviderModal.replacedTheCurrentEmptyConfiguration') : switchedToExistingProfile ? t('customProviderModal.thisConfigurationAlreadyExistsSwitchedToIt') : t('customProviderModal.importedAndSwitchedToTheJsonConfiguration'), 'success')
         return
       }
 
       const provider = imported.customProviders[0]
       setJson(serializeCustomProviderManifest(provider))
-      showToast(t('JSON 配置已导入', 'JSON configuration imported'), 'success')
+      showToast(t('customProviderModal.jsonConfigurationImported'), 'success')
     } catch (err) {
       if (isRecord(err) && err.name === 'NotAllowedError') {
-        showToast(t('无法读取剪贴板，请允许浏览器访问剪贴板，或直接粘贴到输入框中', 'Could not read the clipboard. Grant clipboard access or paste directly into the field.'), 'error')
+        showToast(t('customProviderModal.couldNotReadTheClipboardGrantClipboard'), 'error')
       } else {
-        setConfirmDialog(createSettingsErrorDialog(t('无法导入自定义服务商', 'Could not import custom provider'), err))
+        setConfirmDialog(createSettingsErrorDialog(t('customProviderModal.couldNotImportCustomProvider'), err))
       }
     } finally {
       setIsImportingJson(false)
@@ -145,14 +146,14 @@ export default function CustomProviderModal({
       <div className="relative z-10 w-full max-w-md modal-panel p-5 animate-modal-in flex flex-col h-[85vh] sm:h-[680px] max-h-[90vh] overflow-hidden">
         <div className="mb-5 flex items-center justify-between gap-4 shrink-0">
           <h3 className="text-base font-bold text-fg">
-            {provider ? t('编辑自定义服务商', 'Edit custom provider') : t('创建自定义服务商', 'Create custom provider')}
+            {provider ? t('customProviderModal.editCustomProvider') : t('common.createCustomProvider')}
           </h3>
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onClose}
               className="modal-close"
-              aria-label={t('关闭', 'Close')}
+              aria-label={t('common.close')}
             >
               <CloseIcon className="h-5 w-5" />
             </button>
@@ -165,21 +166,21 @@ export default function CustomProviderModal({
               <svg className="h-4 w-4 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
               </svg>
-              {t('AI 一键生成与导入', 'Generate with AI and import')}
+              {t('customProviderModal.generateWithAiAndImport')}
             </div>
             <div data-selectable-text className="mb-4 text-xs leading-relaxed text-fg-muted">
-              {t('复制提示词发给 LLM，可根据 API 文档自动生成完整的配置（包含服务商、模型、URL 等）。复制 LLM 输出的 JSON 后，点击“从剪贴板粘贴并导入”即可一键生效。', 'Send the copied prompt to an LLM to generate a configuration from API documentation. Then copy the JSON output and select Paste and import.')}
+              {t('customProviderModal.sendTheCopiedPromptToAnLlm')}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <TooltipButton
-                tooltip={t('生成完整的服务商和配置信息，包含模型和接口地址，导入后只需填入 API Key。', 'Generate a full provider configuration with models and API URLs. After importing, enter your API key.')}
-                ariaLabel={t('复制用于生成完整导入 JSON 的 LLM 提示词', 'Copy the prompt to generate importable JSON')}
+                tooltip={t('customProviderModal.generateAFullProviderConfigurationWithModels')}
+                ariaLabel={t('customProviderModal.copyThePromptToGenerateImportableJson')}
                 tooltipClassName="w-56 whitespace-normal text-center"
                 onClick={copyCustomProviderLlmPrompt}
                 className="btn-secondary flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-fg-body hover:text-fg"
               >
                 <LinkIcon className="h-3.5 w-3.5" />
-                {t('复制生成提示词', 'Copy generation prompt')}
+                {t('customProviderModal.copyGenerationPrompt')}
               </TooltipButton>
               <button
                 type="button"
@@ -190,19 +191,19 @@ export default function CustomProviderModal({
                 {isImportingJson ? (
                   <>
                     <SpinnerIcon className="w-3.5 h-3.5 animate-spin" />
-                    {t('导入中...', 'Importing…')}
+                    {t('common.importing')}
                   </>
                 ) : (
-                  t('从剪贴板粘贴并导入', 'Paste and import')
+                  t('customProviderModal.pasteAndImport')
                 )}
               </button>
             </div>
           </div>
 
           <div className="flex-1 flex flex-col min-h-0">
-            <span className="mb-1 shrink-0 block text-xs text-fg-muted">{t('手动编辑 (仅接口映射 Manifest)', 'Edit manually (API mapping manifest only)')}</span>
+            <span className="mb-1 shrink-0 block text-xs text-fg-muted">{t('customProviderModal.editManuallyApiMappingManifestOnly')}</span>
             <textarea
-              aria-label={t('手动编辑 (仅接口映射 Manifest)', 'Edit manually (API mapping manifest only)')}
+              aria-label={t('customProviderModal.editManuallyApiMappingManifestOnly')}
               value={json}
               onChange={(e) => setJson(e.target.value)}
               spellCheck={false}
@@ -216,14 +217,14 @@ export default function CustomProviderModal({
             onClick={onClose}
             className="btn-secondary rounded-xl px-4 py-2 text-sm"
           >
-            {t('取消', 'Cancel')}
+            {t('common.cancel')}
           </button>
           <button
             type="button"
             onClick={saveCustomProvider}
             className="rounded-xl btn-primary px-4 py-2 text-sm font-medium transition"
           >
-            {provider ? t('保存修改', 'Save changes') : t('创建并使用', 'Create and use')}
+            {provider ? t('customProviderModal.saveChanges') : t('customProviderModal.createAndUse')}
           </button>
         </div>
       </div>

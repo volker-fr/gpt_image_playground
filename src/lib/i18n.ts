@@ -1,29 +1,36 @@
-import { create } from 'zustand'
-import { readLocal, writeLocal } from './localRecord'
+import type { ApiProvider } from '../types'
+import { getLanguage, t } from '../i18n'
 import { translateAppMessage } from './appMessages'
 import { translateImageMessage } from './imageMessages'
 
-export type Language = 'zh-CN' | 'en'
+export {
+  detectBrowserLanguage,
+  getLanguage,
+  getLanguageMode,
+  i18n,
+  readSavedLanguageMode,
+  resolveLanguage,
+  setLanguage,
+  setLanguageMode,
+  syncAutoLanguage,
+  t,
+  useLanguage,
+  type Language,
+  type LanguageMode,
+} from '../i18n'
 
-const LANGUAGE_KEY = 'playground-language'
-const useLocale = create<{ language: Language }>(() => ({
-  language: readLocal(LANGUAGE_KEY) === 'en' ? 'en' : 'zh-CN',
-}))
-
-export function useLanguage() {
-  return useLocale((state) => state.language)
-}
-
-export function setLanguage(language: Language) {
-  writeLocal(LANGUAGE_KEY, language)
-  useLocale.setState({ language })
-}
-
-export function t(zh: string, en: string, ...values: unknown[]) {
-  const message = useLocale.getState().language === 'en' ? en : zh
-  return values.length ? message.replace(/\{(\d+)\}/g, (_, index) => String(values[Number(index)])) : message
+export function localizeApiProviderLabel(provider: ApiProvider, label: string, language = getLanguage()) {
+  if (language === 'zh-CN') return label
+  if (provider === 'openai' && label === 'OpenAI 兼容接口') return t('providers.openAICompatibleApi', { lng: language })
+  if (provider === 'bytedance') return t('providers.byteDance', { lng: language })
+  if (provider === 'sb2api-async') return t('providers.sub2apiAsync', { lng: language })
+  return label
 }
 
 export function translateMessage(message: string) {
-  return useLocale.getState().language === 'en' ? translateImageMessage(translateAppMessage(message)) : message
+  return getLanguage() === 'zh-CN' ? message : translateImageMessage(translateAppMessage(message))
+}
+
+export function translateError(err: unknown) {
+  return translateMessage(err instanceof Error ? err.message : String(err))
 }

@@ -1,6 +1,6 @@
 import type { FavoriteCollection } from '../types'
 import {
-  ALL_FAVORITES_COLLECTION_ID, deleteFavoriteCollectionState, getTaskFavoriteCollectionIds,
+  ALL_FAVORITES_COLLECTION_ID, deleteFavoriteCollectionState, getFavoriteCollectionDisplayName, getTaskFavoriteCollectionIds,
   normalizeFavoriteCollectionIds, normalizeFavoriteCollectionName, sameFavoriteCollectionIds,
 } from '../lib/favoriteState'
 import { t } from '../lib/i18n'
@@ -13,7 +13,7 @@ export function createFavoriteCollection(name: string) {
   const normalizedName = normalizeFavoriteCollectionName(name)
   if (!normalizedName) return null
   if (Array.from(normalizedName).length > 60) {
-    useStore.getState().showToast(t('收藏夹名称最多 60 个字符', 'Collection names can have up to 60 characters'), 'error')
+    useStore.getState().showToast(t('favorites.collectionNamesCanHaveUpTo60'), 'error')
     return null
   }
   const state = useStore.getState()
@@ -22,7 +22,7 @@ export function createFavoriteCollection(name: string) {
   const now = Date.now()
   const collection: FavoriteCollection = { id: genId(), name: normalizedName, createdAt: now, updatedAt: now }
   state.setFavoriteCollections([...state.favoriteCollections, collection])
-  state.showToast(t('已创建收藏夹「{0}」', 'Created collection “{0}”', normalizedName), 'success')
+  state.showToast(t('favorites.createdCollection', { normalizedName }), 'success')
   return collection
 }
 
@@ -30,14 +30,14 @@ export function renameFavoriteCollection(collectionId: string, name: string) {
   const normalizedName = normalizeFavoriteCollectionName(name)
   if (!normalizedName || collectionId === ALL_FAVORITES_COLLECTION_ID) return
   if (Array.from(normalizedName).length > 60) {
-    useStore.getState().showToast(t('收藏夹名称最多 60 个字符', 'Collection names can have up to 60 characters'), 'error')
+    useStore.getState().showToast(t('favorites.collectionNamesCanHaveUpTo60'), 'error')
     return
   }
   const { favoriteCollections, setFavoriteCollections, showToast } = useStore.getState()
   setFavoriteCollections(favoriteCollections.map((collection) =>
     collection.id === collectionId ? { ...collection, name: normalizedName, updatedAt: Date.now() } : collection,
   ))
-  showToast(t('收藏夹名称已更新', 'Collection renamed'), 'success')
+  showToast(t('favorites.collectionRenamed'), 'success')
 }
 
 export async function updateTasksFavoriteCollections(taskIds: string[], collectionIds: string[]) {
@@ -60,7 +60,7 @@ export async function updateTasksFavoriteCollections(taskIds: string[], collecti
   setTasks(updated)
   await Promise.all(updated.filter((task) => changedTaskIds.has(task.id)).map((task) => putTask(task)))
   clearSelection()
-  showToast(ids.length ? t('收藏夹已更新', 'Collections updated') : t('已取消收藏', 'Removed from collections'), 'success')
+  showToast(ids.length ? t('favorites.collectionsUpdated') : t('favorites.removedFromCollections'), 'success')
 }
 
 export async function deleteFavoriteCollection(collectionId: string, deleteTasks = false) {
@@ -96,5 +96,5 @@ export async function deleteFavoriteCollection(collectionId: string, deleteTasks
   }
   if (result.taskIdsToDelete.length) await removeMultipleTasks(result.taskIdsToDelete)
   void recordSyncDeletion('favoriteCollections', [collectionId])
-  useStore.getState().showToast(t('已删除收藏夹「{0}」', 'Deleted collection “{0}”', collection.name), 'success')
+  useStore.getState().showToast(t('favorites.deletedCollection', { name: getFavoriteCollectionDisplayName(collection) }), 'success')
 }

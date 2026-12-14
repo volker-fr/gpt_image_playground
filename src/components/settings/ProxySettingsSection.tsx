@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { getCachedProxySetting, getProxySetting, setProxySetting, type ProxyMode, type ProxySetting } from '../../lib/networkProxy'
 import { PasswordInput } from '../PasswordInput'
 import Select from '../Select'
-import { SETTING_INPUT_CLASS, SETTING_SELECT_SM_CLASS } from './settingFields'
-import { t } from '../../lib/i18n'
+import { SETTING_INPUT_CLASS, SETTING_SELECT_SM_CLASS, SETTING_SELECT_WRAPPER_CLASS } from './settingFields'
+import { t, useLanguage } from '../../lib/i18n'
 
 /** 仅客户端：API 请求和应用内更新使用的网络代理 */
 export default function ProxySettingsSection() {
+  useLanguage()
   // 启动时已预先读取，通常首次渲染就有值
   const [saved, setSaved] = useState(getCachedProxySetting)
   // 选择“自定义”后先显示地址输入框，填写有效地址后才保存并生效
@@ -29,7 +30,7 @@ export default function ProxySettingsSection() {
       })
       .catch((err) => {
         console.error('读取代理设置失败：', err)
-        setError(typeof err === 'string' ? err : t('读取代理设置失败', 'Could not read proxy settings'))
+        setError(typeof err === 'string' ? err : t('proxySettingsSection.couldNotReadProxySettings'))
       })
   }, [])
 
@@ -43,7 +44,7 @@ export default function ProxySettingsSection() {
       setEditing(false)
     } catch (err) {
       console.warn('保存代理设置失败：', err)
-      setError(typeof err === 'string' ? err : t('保存代理设置失败', 'Could not save proxy settings'))
+      setError(typeof err === 'string' ? err : t('proxySettingsSection.couldNotSaveProxySettings'))
       if (!saved || next.mode !== 'custom') return
       setMode(saved.mode)
       setEditing(true)
@@ -60,19 +61,20 @@ export default function ProxySettingsSection() {
 
   return (
     <section className="space-y-4">
-      <h4 className="text-sm font-bold text-fg">{t('网络', 'Network')}</h4>
+      <h4 className="text-sm font-bold text-fg">{t('proxySettingsSection.network')}</h4>
       <div className="block">
         <div className="mb-1 flex items-center justify-between gap-3">
-          <span className="block text-sm text-fg-secondary">{t('网络代理', 'Network proxy')}</span>
-          <div className="w-28 shrink-0">
+          <span className="block min-w-0 text-sm text-fg-secondary">{t('proxySettingsSection.networkProxy')}</span>
+          <div className={SETTING_SELECT_WRAPPER_CLASS}>
             <Select
+              fitOptions
               value={mode}
               onChange={handleModeChange}
               disabled={!saved}
               options={[
-                { label: t('跟随系统', 'Follow system'), value: 'system' },
-                { label: t('不使用代理', 'No proxy'), value: 'none' },
-                { label: t('自定义', 'Custom'), value: 'custom' },
+                { label: t('common.followSystem'), value: 'system' },
+                { label: t('proxySettingsSection.noProxy'), value: 'none' },
+                { label: t('common.custom'), value: 'custom' },
               ]}
               className={SETTING_SELECT_SM_CLASS}
             />
@@ -91,11 +93,11 @@ export default function ProxySettingsSection() {
                 if (e.key === 'Enter') void apply({ mode: 'custom', url })
               }}
               maskable={hasAuth}
-              showLabel={t('显示代理地址', 'Show proxy URL')}
-              hideLabel={t('隐藏代理地址', 'Hide proxy URL')}
+              showLabel={t('proxySettingsSection.showProxyUrl')}
+              hideLabel={t('proxySettingsSection.hideProxyUrl')}
               spellCheck={false}
               placeholder="http://127.0.0.1:7890"
-              aria-label={t('代理地址', 'Proxy URL')}
+              aria-label={t('proxySettingsSection.proxyUrl')}
               className={SETTING_INPUT_CLASS}
             />
           </div>
@@ -103,10 +105,10 @@ export default function ProxySettingsSection() {
         {error && <div data-selectable-text className="mb-1 text-xs text-tone-red">{error}</div>}
         <div data-selectable-text className="text-xs leading-relaxed text-fg-muted">
           {showInput
-            ? t('只支持 HTTP 代理，可带用户名和密码。本机地址始终直连。', 'Supports HTTP proxies with optional username and password. Local addresses always connect directly.')
+            ? t('proxySettingsSection.supportsHttpProxiesWithOptionalUsernameAnd')
             : mode === 'none'
-              ? t('API 请求和应用内更新不经过代理。', 'API requests and in-app updates connect directly.')
-              : t('API 请求和应用内更新使用的代理，修改后立即生效。系统使用自动配置脚本（PAC）时，请改为自定义并填写代理地址。', 'Proxy for API requests and in-app updates. Changes apply immediately. If the system uses a PAC script, choose Custom and enter a proxy URL.')}
+              ? t('proxySettingsSection.apiRequestsAndInAppUpdatesConnect')
+              : t('proxySettingsSection.proxyForApiRequestsAndInApp')}
         </div>
       </div>
     </section>

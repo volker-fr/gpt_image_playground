@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { DEFAULT_PARAMS } from '../../types'
 import type { resolveImageSpec } from '../../domain/image'
 import { useStore } from '../../store'
@@ -7,6 +7,7 @@ import { useStore } from '../../store'
 type NumberField = 'n' | 'output_compression' | 'frame_count' | 'frame_duration_ms'
 
 export function useNumberParam(spec: ReturnType<typeof resolveImageSpec>, field: NumberField, auto = false) {
+  useLanguage()
   const saved = spec.params[field]
   const control = spec.controls[field]
   const savedText = auto ? 'auto' : String(saved ?? '')
@@ -20,9 +21,9 @@ export function useNumberParam(spec: ReturnType<typeof resolveImageSpec>, field:
   function parse(text: string) {
     const trimmed = text.trim()
     const value = trimmed ? Number(trimmed) : empty
-    const reason = trimmed && !Number.isInteger(value) ? t('此值须为整数', 'Enter a whole number')
-      : field === 'n' && value !== null && control.min !== undefined && value < control.min ? t('最小请求数量为 {0}', 'Minimum image count: {0}', control.min)
-      : field === 'n' && value !== null && control.max !== undefined && value > control.max ? t('最大请求数量为 {0}', 'Maximum image count: {0}', control.max)
+    const reason = trimmed && !Number.isInteger(value) ? t('common.enterAWholeNumber')
+      : field === 'n' && value !== null && control.min !== undefined && value < control.min ? t('numberParamInput.minimumImageCount', { min: control.min })
+      : field === 'n' && value !== null && control.max !== undefined && value > control.max ? t('numberParamInput.maximumImageCount', { max: control.max })
       : spec.output.valueReason(field, value)
     return { value, reason }
   }

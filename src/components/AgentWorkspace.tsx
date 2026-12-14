@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentMessage, AgentRound } from '../types'
 import { useStore } from '../store'
-import { getActiveAgentRounds, getAgentAssistantMessage, getAgentBranchLeafId } from '../lib/agentConversationState'
+import { getActiveAgentRounds, getAgentAssistantMessage, getAgentBranchLeafId, getAgentConversationDisplayTitle } from '../lib/agentConversationState'
 import { useVisibleAgentConversations } from '../hooks/usePrivacyMode'
 import { TooltipButton as AgentActionButton } from './TooltipButton'
 import { AgentConversationSidebar } from './agent/AgentConversationSidebar'
 import { AgentMessageItem } from './agent/AgentMessageItem'
 import { MOBILE_HEADER_PULL_MAX_OFFSET, useAgentViewport } from './agent/useAgentViewport'
 import { ArrowDownIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EditIcon, SidebarLeftIcon } from './icons'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 export default function AgentWorkspace() {
+  useLanguage()
   const conversations = useVisibleAgentConversations()
   const conversationsLoaded = useStore((s) => s.agentConversationsLoaded)
   const activeConversationId = useStore((s) => s.activeAgentConversationId)
@@ -92,11 +93,11 @@ export default function AgentWorkspace() {
         }}
         className="inline-flex items-center text-sm font-bold text-fg-faint mr-1"
       >
-        <AgentActionButton tooltip={t('上一分支', 'Previous branch')} className={buttonClass} onClick={() => switchBranch(-1)}>
+        <AgentActionButton tooltip={t('agentWorkspace.previousBranch')} className={buttonClass} onClick={() => switchBranch(-1)}>
           <ChevronLeftIcon className="w-4 h-4" />
         </AgentActionButton>
         <span className="px-1 tabular-nums tracking-widest">{index + 1}/{siblings.length}</span>
-        <AgentActionButton tooltip={t('下一分支', 'Next branch')} className={buttonClass} onClick={() => switchBranch(1)}>
+        <AgentActionButton tooltip={t('agentWorkspace.nextBranch')} className={buttonClass} onClick={() => switchBranch(1)}>
           <ChevronRightIcon className="w-4 h-4" />
         </AgentActionButton>
       </div>
@@ -131,7 +132,7 @@ export default function AgentWorkspace() {
             onTouchMove={viewport.handleTouchMove}
             onTouchEnd={viewport.handleTouchEnd}
           >
-            <AgentActionButton tooltip={t('展开对话列表', 'Expand conversation list')} onClick={() => setSidebarCollapsed(false)} className="p-2 text-fg-muted hover:text-fg hover:bg-fill rounded-lg transition-colors">
+            <AgentActionButton tooltip={t('agentWorkspace.expandConversationList')} onClick={() => setSidebarCollapsed(false)} className="p-2 text-fg-muted hover:text-fg hover:bg-fill rounded-lg transition-colors">
               <SidebarLeftIcon className="w-5 h-5" />
             </AgentActionButton>
             <button
@@ -144,9 +145,9 @@ export default function AgentWorkspace() {
               }}
               className="text-sm font-semibold text-fg-body truncate flex-1 text-center px-2 hover:bg-fill rounded transition-colors"
             >
-              {conversation?.title || 'Agent'}
+              {(conversation && getAgentConversationDisplayTitle(conversation)) || 'Agent'}
             </button>
-            <AgentActionButton tooltip={t('新对话', 'New chat')} onClick={createConversation} className="p-2 text-fg-muted hover:text-fg hover:bg-fill rounded-lg transition-colors">
+            <AgentActionButton tooltip={t('common.newChat')} onClick={createConversation} className="p-2 text-fg-muted hover:text-fg hover:bg-fill rounded-lg transition-colors">
               <EditIcon className="w-5 h-5" />
             </AgentActionButton>
           </div>
@@ -161,13 +162,13 @@ export default function AgentWorkspace() {
         >
           {!conversation ? (
             <div className="py-20 text-center text-fg-faint">
-              <p className="mb-3">{t('还没有 Agent 对话', 'No Agent chats yet')}</p>
-              <button type="button" onClick={createConversation} className="rounded-lg btn-primary px-4 py-2 transition-colors">{t('创建对话', 'Create chat')}</button>
+              <p className="mb-3">{t('agentWorkspace.noAgentChatsYet')}</p>
+              <button type="button" onClick={createConversation} className="rounded-lg btn-primary px-4 py-2 transition-colors">{t('agentWorkspace.createChat')}</button>
             </div>
           ) : activeMessages.length === 0 ? (
             <div className="py-20 text-center text-fg-faint">
-              <p className="mb-2">{t('开始新的 Agent 对话', 'Start a new Agent chat')}</p>
-              <p className="text-xs">{t('在底部输入框发送消息即可创建第一轮对话。', 'Send a message below to start the conversation.')}</p>
+              <p className="mb-2">{t('agentWorkspace.startANewAgentChat')}</p>
+              <p className="text-xs">{t('agentWorkspace.sendAMessageBelowToStartThe')}</p>
             </div>
           ) : (
             activeMessages.map((message, index) => {
@@ -193,7 +194,7 @@ export default function AgentWorkspace() {
           className={`fixed bottom-[calc(var(--input-bar-clearance,12rem)+1.5rem)] left-[calc((100%-var(--page-scrollbar-width))/2)] -translate-x-1/2 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-popover backdrop-blur shadow-[0_2px_12px_rgba(0,0,0,0.1)] border border-line text-fg-muted transition-all duration-300 hover:bg-gray-50 hover:text-fg dark:hover:bg-gray-700 ${
             !viewport.isScrolledToBottom && activeMessages.length > 0 ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0 pointer-events-none'
           }`}
-          aria-label={t('滚动到底部', 'Scroll to bottom')}
+          aria-label={t('agentWorkspace.scrollToBottom')}
         >
           <ArrowDownIcon className="h-5 w-5" />
         </button>

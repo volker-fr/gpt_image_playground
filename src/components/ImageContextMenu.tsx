@@ -8,9 +8,10 @@ import { suppressGlobalClicks } from '../lib/clickSuppression'
 import { ensureImageCached } from '../lib/imageCache'
 import { isIOS } from '../lib/platform'
 import { CopyIcon, DownloadIcon, EditIcon } from './icons'
-import { t } from '../lib/i18n'
+import { t, translateError, useLanguage } from '../lib/i18n'
 
 export default function ImageContextMenu() {
+  useLanguage()
   const [menuInfo, setMenuInfo] = useState<{ layer: Element; src: string; imageId?: string; outputImageIds: string[]; canCopyImage: boolean; x: number; y: number } | null>(null)
   const showToast = useStore((s) => s.showToast)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
@@ -101,10 +102,10 @@ export default function ImageContextMenu() {
     setMenuInfo(null)
     try {
       await copyImageSourceToClipboard(getOriginalImageSrc())
-      showToast(t('图片已复制', 'Image copied'), 'success')
+      showToast(t('imageContextMenu.imageCopied'), 'success')
     } catch (err) {
       console.error(err)
-      showToast(getClipboardFailureMessage(t('复制失败', 'Copy failed'), err), 'error')
+      showToast(getClipboardFailureMessage(t('common.copyFailed'), err), 'error')
     }
   }
 
@@ -130,7 +131,7 @@ export default function ImageContextMenu() {
       }
 
       const result = await downloadImageIds([imageId || src], fileNameBase)
-      notifyDownloadResult(result, showToast, t('下载成功', 'Download complete'))
+      notifyDownloadResult(result, showToast, t('common.downloadComplete'))
     } catch (err) {
       console.error(err)
       showToast(getDownloadErrorMessage(err), 'error')
@@ -178,66 +179,66 @@ export default function ImageContextMenu() {
       setDetailTaskId(null)
       setLightboxImageId(null)
       setMaskEditorImageId(null)
-      showToast(t('已加入参考图', 'Added to reference images'), 'success')
+      showToast(t('imageContextMenu.addedToReferenceImages'), 'success')
     } catch (err) {
       console.error(err)
-      showToast(t('加入参考图失败：{0}', 'Could not add reference image: {0}', err instanceof Error ? err.message : String(err)), 'error')
+      showToast(t('imageContextMenu.couldNotAddReferenceImage', { detail: translateError(err) }), 'error')
     }
   }
 
   // 保证菜单在视口内
   let left = menuInfo.x
   let top = menuInfo.y
-  const MENU_WIDTH = 120
   const showDownloadAll = menuInfo.outputImageIds.length > 1
+  const MENU_WIDTH = showDownloadAll ? 160 : 140
   const menuItemCount = (menuInfo.canCopyImage ? 1 : 0) + 1 + (showDownloadAll ? 1 : 0) + 1
-  const MENU_HEIGHT = menuItemCount * 32 + 32
+  const MENU_HEIGHT = menuItemCount * 36 + 16
 
   if (left + MENU_WIDTH > window.innerWidth) {
-    left -= MENU_WIDTH
+    left = Math.max(8, left - MENU_WIDTH)
   }
   if (top + MENU_HEIGHT > window.innerHeight) {
-    top -= MENU_HEIGHT
+    top = Math.max(8, top - MENU_HEIGHT)
   }
 
   return createPortal(
     <div
       ref={menuRef}
-      className="fixed z-[9999] bg-popover rounded-lg shadow-xl border border-line py-1 w-[120px] overflow-hidden animate-fade-in"
+      className="fixed z-[9999] bg-popover rounded-lg shadow-xl border border-line py-1 min-w-[120px] w-max overflow-hidden animate-fade-in"
       style={{ left, top }}
       onContextMenu={(e) => e.preventDefault()}
     >
       {menuInfo.canCopyImage && (
         <button
           onClick={handleCopy}
-          className="w-full px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
+          className="w-full whitespace-nowrap px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
         >
           <CopyIcon className="w-4 h-4 flex-shrink-0" />
-          {t('复制', 'Copy')}
+          {t('common.copy')}
         </button>
       )}
       <button
         onClick={handleDownload}
-        className="w-full px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
+        className="w-full whitespace-nowrap px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
       >
         <DownloadIcon className="w-4 h-4 flex-shrink-0" />
-        {t('下载', 'Download')}
+        {t('common.download')}
       </button>
       {showDownloadAll && (
         <button
           onClick={handleDownloadAll}
-          className="w-full px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
+          className="w-full whitespace-nowrap px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
         >
           <DownloadIcon className="w-4 h-4 flex-shrink-0" />
-          {t('下载全部', 'Download all')}
+          {t('common.downloadAll')}
         </button>
       )}
       <button
         onClick={handleEdit}
-        className="w-full px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
+        className="w-full whitespace-nowrap px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
       >
         <EditIcon className="w-4 h-4 flex-shrink-0" />
-        {t('编辑', 'Edit')}
+        {t('common.edit')}
       </button>
     </div>,
     menuInfo.layer,

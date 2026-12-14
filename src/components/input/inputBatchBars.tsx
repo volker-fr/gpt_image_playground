@@ -1,9 +1,10 @@
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { CloseIcon, DownloadIcon, FavoriteIcon, TrashIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
 import { useGalleryBatchSelection } from './useGalleryBatchSelection'
 
 export default function InputBatchBars() {
+  useLanguage()
   const {
     showFavoriteCollectionBatchBar,
     showTaskBatchBar,
@@ -29,7 +30,7 @@ export default function InputBatchBars() {
           <TooltipButton
             onClick={clearFavoriteCollectionSelection}
             className="p-2 text-fg-secondary hover:text-fg transition-colors"
-            tooltip={t('取消选择', 'Clear selection')}
+            tooltip={t('common.clearSelection')}
           >
             <CloseIcon className="w-5 h-5" />
           </TooltipButton>
@@ -37,7 +38,7 @@ export default function InputBatchBars() {
           <TooltipButton
             onClick={onSelectAllVisibleFavoriteCollections}
             className="p-2 text-tone-blue hover:text-tone-blue-strong transition-colors"
-            tooltip={t('全选收藏夹', 'Select all collections')}
+            tooltip={t('common.selectAllCollections')}
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
               <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
@@ -47,7 +48,7 @@ export default function InputBatchBars() {
           <TooltipButton
             onClick={onInvertVisibleFavoriteCollections}
             className="p-2 text-tone-purple hover:text-tone-purple-strong transition-colors"
-            tooltip={t('反选收藏夹', 'Invert collection selection')}
+            tooltip={t('common.invertCollectionSelection')}
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
               <path strokeDasharray="4 4" d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z" />
@@ -58,7 +59,7 @@ export default function InputBatchBars() {
           <TooltipButton
             onClick={onDownloadSelectedFavoriteCollections}
             className="p-2 text-tone-green hover:text-tone-green-strong transition-colors"
-            tooltip={t('下载选中', 'Download selected')}
+            tooltip={t('common.downloadSelected')}
           >
             <DownloadIcon className="w-5 h-5" />
           </TooltipButton>
@@ -66,7 +67,7 @@ export default function InputBatchBars() {
           <TooltipButton
             onClick={onDeleteSelectedFavoriteCollections}
             className="p-2 text-tone-red hover:text-tone-red-strong transition-colors"
-            tooltip={t('删除选中', 'Delete selected')}
+            tooltip={t('common.deleteSelected')}
           >
             <TrashIcon className="w-5 h-5" />
           </TooltipButton>
@@ -85,7 +86,7 @@ export default function InputBatchBars() {
         <TooltipButton
           onClick={clearSelection}
           className="p-2 text-fg-secondary hover:text-fg transition-colors"
-          tooltip={t('取消选择', 'Clear selection')}
+          tooltip={t('common.clearSelection')}
         >
           <CloseIcon className="w-5 h-5" />
         </TooltipButton>
@@ -93,7 +94,7 @@ export default function InputBatchBars() {
         <TooltipButton
           onClick={onSelectAllVisibleTasks}
           className="p-2 text-tone-blue hover:text-tone-blue-strong transition-colors"
-          tooltip={t('全选任务', 'Select all tasks')}
+          tooltip={t('common.selectAllTasks')}
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
             <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
@@ -103,7 +104,7 @@ export default function InputBatchBars() {
         <TooltipButton
           onClick={onInvertVisibleTasks}
           className="p-2 text-tone-purple hover:text-tone-purple-strong transition-colors"
-          tooltip={t('反选任务', 'Invert task selection')}
+          tooltip={t('common.invertTaskSelection')}
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
             <path strokeDasharray="4 4" d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z" />
@@ -116,7 +117,7 @@ export default function InputBatchBars() {
             <TooltipButton
               onClick={onToggleFavorite}
               className="p-2 text-tone-yellow hover:text-tone-yellow-strong transition-colors"
-              tooltip={t('编辑收藏夹', 'Edit collections')}
+              tooltip={t('common.editCollections')}
             >
               <FavoriteIcon filled={allSelectedFavorited} className="w-5 h-5" />
             </TooltipButton>
@@ -126,7 +127,7 @@ export default function InputBatchBars() {
         <TooltipButton
           onClick={onDownloadSelected}
           className="p-2 text-tone-green hover:text-tone-green-strong transition-colors"
-          tooltip={t('下载选中', 'Download selected')}
+          tooltip={t('common.downloadSelected')}
         >
           <DownloadIcon className="w-5 h-5" />
         </TooltipButton>
@@ -134,7 +135,7 @@ export default function InputBatchBars() {
         <TooltipButton
           onClick={onDeleteSelected}
           className="p-2 text-tone-red hover:text-tone-red-strong transition-colors"
-          tooltip={t('删除选中', 'Delete selected')}
+          tooltip={t('common.deleteSelected')}
         >
           <TrashIcon className="w-5 h-5" />
         </TooltipButton>

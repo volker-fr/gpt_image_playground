@@ -1,7 +1,8 @@
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { ImageIcon } from '../icons'
 
 export default function DragUploadOverlay({ visible, maxImages }: { visible: boolean; maxImages: number }) {
+  useLanguage()
   if (!visible) return null
 
   return (
@@ -11,8 +12,8 @@ export default function DragUploadOverlay({ visible, maxImages }: { visible: boo
           <ImageIcon className="w-10 h-10 text-blue-500" />
         </div>
         <div className="text-center">
-          <p className="text-lg font-semibold text-fg-body">{t('释放以上传图片', 'Drop to upload images')}</p>
-          <p className="text-sm text-fg-faint mt-1">{t('当前模型每次最多使用 ', 'Per-request limit for this model: ')}{maxImages}{t(' 张，超限图片会保留并置灰', '. Extra images remain listed but are disabled.')}</p>
+          <p className="text-lg font-semibold text-fg-body">{t('dragUploadOverlay.dropToUploadImages')}</p>
+          <p className="text-sm text-fg-faint mt-1">{t('dragUploadOverlay.perRequestLimitHint', { count: maxImages })}</p>
         </div>
       </div>
     </div>

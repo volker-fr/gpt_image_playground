@@ -12,6 +12,7 @@ import { setPresetConfig } from './lib/presetConfig'
 import { useDockerApiUrlMigrationNotice } from './hooks/useDockerApiUrlMigrationNotice'
 import { useAppFonts } from './hooks/useAppFonts'
 import { useColorMode } from './hooks/useColorMode'
+import { useLanguageSetting } from './hooks/useLanguageSetting'
 import { useCloseConfirm } from './hooks/useCloseConfirm'
 import { promptImportLink, useImportLinks } from './hooks/useImportLinks'
 import { useAutoUpdateCheck } from './hooks/useReleaseUpdates'
@@ -37,7 +38,7 @@ import ImageContextMenu from './components/ImageContextMenu'
 import SupportPromptModal from './components/SupportPromptModal'
 import AnnouncementModal from './components/AnnouncementModal'
 import { preloadMarkdownRenderer } from './components/MarkdownRenderer'
-import { SKILL_LABEL } from './components/settings/SkillSettingsSection'
+import { getSkillLabel } from './components/settings/SkillSettingsSection'
 import { FavoriteCollectionPickerModal, FavoriteCollectionsView, ManageCollectionsModal } from './components/FavoriteCollections'
 import { showStartupNotices, type NoticeSection } from './components/startupNotice'
 import { useGlobalClickSuppression } from './lib/clickSuppression'
@@ -65,6 +66,7 @@ export default function App() {
   useDockerApiUrlMigrationNotice()
   useAppFonts()
   useColorMode()
+  useLanguageSetting()
   useGlobalClickSuppression()
   useCloseConfirm()
   useSaveLocationPrompt()
@@ -74,37 +76,41 @@ export default function App() {
   useImportLinks(startupImportDone)
 
   useEffect(() => {
-    document.documentElement.lang = language
-  }, [language])
-
-  useEffect(() => {
     if (isTauri) return installCliBridge()
   }, [])
 
   useEffect(() => {
     if (!isTauri) return
-    // 安装的 Skill 是复制过去的，不会随客户端升级；启动时把内容已过时的更新为当前版本，未安装的不处理
-    void getSkillInfo()
+    let cancelled = false
+    // 安装的 Skill 是复制过去的，启动及切换语言时将内容与目标版本不一致的同步更新，未安装和非本应用的目录不处理
+    void getSkillInfo(language)
       .then(async (info) => {
+        if (cancelled) return
         const outdated = info.skills.filter((s) => s.state === 'outdated')
         if (!outdated.length) return
         // 各处分别更新，一处失败不影响另一处；失败时原有的 Skill 保持不变
         const failed: string[] = []
         for (const s of outdated) {
+          if (cancelled) return
           try {
-            await installSkill(s.id)
+            await installSkill(s.id, language)
           } catch (err) {
-            console.warn(`自动更新 ${SKILL_LABEL[s.id]} 的 Skill 失败：`, err)
-            failed.push(SKILL_LABEL[s.id])
+            const label = getSkillLabel(s.id)
+            console.warn(`自动更新 ${label} 的 Skill 失败：`, err)
+            failed.push(label)
           }
         }
+        if (cancelled) return
         useStore.getState().showToast(
-          failed.length ? t('Skill 自动更新失败（{0}），可在「设置 → Skill」中手动更新', 'Could not update these skills automatically: {0}. Update them in Settings → Skill', failed.join('、')) : t('Skill 已更新到当前版本', 'Skills are up to date'),
+          failed.length ? t('app.couldNotUpdateTheseSkillsAutomaticallyUpdate', { failed: failed.join(t('common.separator')) }) : t('app.skillsAreUpToDate'),
           failed.length ? 'error' : 'success',
         )
       })
-      .catch((err) => console.warn('读取 Skill 的安装状态失败：', err))
-  }, [])
+      .catch((err) => {
+        if (!cancelled) console.warn('读取 Skill 的安装状态失败：', err)
+      })
+    return () => { cancelled = true }
+  }, [language])
 
   useEffect(() => {
     if (!('requestIdleCallback' in window)) {
@@ -133,20 +139,20 @@ export default function App() {
           // unavailable 涵盖目录不可写、数据库版本过高、版本信息损坏、无法打开数据库等，按 Rust 侧的说明区分建议
           const unavailable = err.code === 'unavailable'
           const advice = !unavailable
-            ? t('读取设置时数据库出错，可能已损坏。可以先在「设置 → 数据管理」中尝试导出备份，再反馈问题。', 'The settings database could not be read and may be damaged. Try exporting a backup in Settings → Data Management before reporting the issue.')
-            : err.message.includes('不可写')
+            ? t('app.theSettingsDatabaseCouldNotBeRead')
+            : err.message.includes('不可写') || err.message.includes('not writable')
               ? custom
-                ? t('请在「设置 → 数据管理」中把数据目录改到有写权限的位置。', 'Choose a writable data folder in Settings → Data Management.')
-                : t('可能装在了需要管理员权限的位置，比如 C:\\Program Files。可以重新安装到其他位置，或在「设置 → 数据管理」中更改数据目录。', 'The installation folder may require administrator access. Reinstall to another location or choose a new data folder in Settings → Data Management.')
-              : err.message.includes('高于当前客户端')
-                ? t('数据目录由更新版本的客户端创建，请升级到最新版本的客户端后再打开。', 'A newer app version created this data folder. Update the app before opening it.')
-                : t('数据库可能被其他程序占用或已损坏，关闭相关程序后重启再尝试。', 'Another program may be using the database, or it may be damaged. Close other programs and restart the app.')
+                ? t('app.chooseAWritableDataFolderInSettings')
+                : t('app.theInstallationFolderMayRequireAdministratorAccess')
+              : err.message.includes('高于当前客户端') || err.message.includes('newer than this app supports')
+                ? t('app.aNewerAppVersionCreatedThisData')
+                : t('app.anotherProgramMayBeUsingTheDatabase')
           sections.push({
-            title: t('无法保存数据', 'Unable to save data'),
+            title: t('app.unableToSaveData'),
             message: unavailable
-              ? t('数据目录无法使用，这次的改动不会被保存。', 'The data folder is unavailable. Changes made in this session will be lost.')
-              : t('读取设置失败，当前是默认设置，这次的改动不会被保存。', 'The app could not load your settings. Defaults are active, and changes made in this session will be lost.'),
-            details: [t('原因：{0}', 'Reason: {0}', err.message), advice],
+              ? t('app.theDataFolderIsUnavailableChangesMade')
+              : t('app.theAppCouldNotLoadYourSettings'),
+            details: [t('app.reason', { message: err.message }), advice],
           })
         }
         sections.push(...notices.filter((notice) => notice.kind === 'warning'))
@@ -224,7 +230,7 @@ export default function App() {
       .catch((error) => {
         console.warn('启动时加载配置失败', error)
         setPresetConfig(useStore.getState().previousPresetConfig)
-        useStore.getState().setConfirmDialog(createErrorDialog(t('预置配置加载失败', 'Could not load preset configuration'), error, t('启动时加载配置失败，已保留原有预置配置。', 'The app could not load the preset configuration at startup. Existing presets are still available.')))
+        useStore.getState().setConfirmDialog(createErrorDialog(t('app.couldNotLoadPresetConfiguration'), error, t('app.theAppCouldNotLoadThePreset')))
       })
       .finally(() => {
         // 不等待用户确认，客户端的剪贴板和 deep link 监听依赖它

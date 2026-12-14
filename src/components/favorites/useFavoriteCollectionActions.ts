@@ -6,10 +6,11 @@ import {
   renameFavoriteCollection,
   useStore,
 } from '../../store'
-import { getTaskFavoriteCollectionIds } from '../../lib/favoriteState'
-import { t } from '../../lib/i18n'
+import { getFavoriteCollectionDisplayName, getTaskFavoriteCollectionIds } from '../../lib/favoriteState'
+import { t, useLanguage } from '../../lib/i18n'
 
 export function useFavoriteCollectionActions() {
+  useLanguage()
   const tasks = useStore((s) => s.tasks)
   const collections = useStore((s) => s.favoriteCollections)
   const defaultFavoriteCollectionId = useStore((s) => s.defaultFavoriteCollectionId)
@@ -28,11 +29,17 @@ export function useFavoriteCollectionActions() {
     e.preventDefault()
     e.stopPropagation()
     setEditingId(collection.id)
-    setEditingName(collection.name)
+    setEditingName(getFavoriteCollectionDisplayName(collection))
   }
 
   const confirmRename = () => {
-    if (editingId && editingName.trim()) renameFavoriteCollection(editingId, editingName.trim())
+    const trimmed = editingName.trim()
+    if (editingId && trimmed) {
+      const current = collections.find((item) => item.id === editingId)
+      if (!current || trimmed !== getFavoriteCollectionDisplayName(current)) {
+        renameFavoriteCollection(editingId, trimmed)
+      }
+    }
     cancelRename()
   }
 
@@ -54,11 +61,12 @@ export function useFavoriteCollectionActions() {
     )
     const imageCount = new Set(targetTasks.flatMap((task) => task.outputImages || [])).size
     setConfirmDialog({
-      title: t('删除收藏夹', 'Delete collection'),
-      message: t('确定要删除收藏夹「{0}」吗？', 'Delete the collection “{0}”?', collection.name),
+      title: t('common.deleteCollection'),
+      message: t('favoriteCollectionActions.deleteTheCollection', { name: getFavoriteCollectionDisplayName(collection) }),
+      tone: 'danger',
       checkbox: imageCount > 0
         ? {
-            label: t('同时删除收藏夹中的图片（{0} 张）', 'Also delete images in this collection ({0})', imageCount),
+            label: t('favoriteCollectionActions.alsoDeleteImagesInThisCollection', { imageCount }),
             tone: 'danger',
           }
         : undefined,
@@ -79,8 +87,10 @@ export function useFavoriteCollectionActions() {
       return
     }
     setConfirmDialog({
-      title: t('修改默认收藏夹', 'Change default collection'),
-      message: t('确定要将默认收藏夹从「{0}」改为「{1}」吗？', 'Change the default collection from “{0}” to “{1}”?', current.name, collection.name),
+      title: t('favoriteCollectionActions.changeDefaultCollection'),
+      message: t('favoriteCollectionActions.changeTheDefaultCollectionFromTo', {
+        name: getFavoriteCollectionDisplayName(current), name2: getFavoriteCollectionDisplayName(collection),
+      }),
       action: () => setDefaultFavoriteCollectionId(collection.id),
     })
   }

@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { CloseIcon } from '../icons'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 interface FontLicensesModalProps {
   onClose: () => void
 }
 
 export default function FontLicensesModal({ onClose }: FontLicensesModalProps) {
+  useLanguage()
   const [text, setText] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -17,7 +18,7 @@ export default function FontLicensesModal({ onClose }: FontLicensesModalProps) {
     import('../../assets/third-party-notices.txt?raw')
       .then((mod) => setText(mod.default))
       .catch((err) => {
-        console.error(t('加载第三方许可清单失败', 'Could not load third-party licenses'), err)
+        console.error(t('fontLicensesModal.couldNotLoadThirdPartyLicenses'), err)
         setFailed(true)
       })
   }, [])
@@ -36,12 +37,12 @@ export default function FontLicensesModal({ onClose }: FontLicensesModalProps) {
       >
         <div className="shrink-0 p-6 pb-2">
           <div className="flex items-center justify-between gap-4">
-            <h3 className="text-base font-bold text-fg">{t('第三方许可', 'Third-party licenses')}</h3>
+            <h3 className="text-base font-bold text-fg">{t('common.thirdPartyLicenses')}</h3>
             <button
               type="button"
               onClick={onClose}
               className="modal-close shrink-0"
-              aria-label={t('关闭', 'Close')}
+              aria-label={t('common.close')}
             >
               <CloseIcon className="h-5 w-5" />
             </button>
@@ -50,7 +51,7 @@ export default function FontLicensesModal({ onClose }: FontLicensesModalProps) {
 
         <div className="flex-1 overflow-y-auto px-6 pb-6 pt-2 custom-scrollbar min-h-0">
           {text === null ? (
-            <div className="py-8 text-center text-sm text-fg-muted">{failed ? t('许可清单加载失败，请刷新页面后重试', 'Could not load licenses. Refresh the page and try again.') : t('正在加载…', 'Loading…')}</div>
+            <div className="py-8 text-center text-sm text-fg-muted">{failed ? t('fontLicensesModal.couldNotLoadLicensesRefreshThePage') : t('common.loading')}</div>
           ) : (
             <pre
               data-selectable-text

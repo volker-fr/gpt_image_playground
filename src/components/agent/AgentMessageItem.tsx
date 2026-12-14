@@ -6,11 +6,12 @@ import {
 } from '../../store'
 import { getAgentRoundPath, getAgentSiblingRounds } from '../../lib/agentConversationState'
 import { ensureImageCached, getCachedImage } from '../../lib/imageCache'
-import { getImageComments, getPromptMentionParts } from '../../lib/promptImageMentions'
+import { formatMentionDisplayLabel, getImageComments, getPromptMentionParts } from '../../lib/promptImageMentions'
 import { replaceAgentPromptImageReferencesForApi } from '../../lib/agentImageReferences'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import type { AgentWebSearchStatus } from '../../lib/agentWebSearch'
 import { getAgentAssistantBlocks, getAgentAssistantCopyContent, getRoundTaskSlots } from '../../lib/agentAssistantBlocks'
+import { AGENT_STOPPED_MESSAGE } from '../../lib/taskState'
 import { createMaskPreviewDataUrl } from '../../lib/canvasImage'
 import { downloadImageEntriesAsZip, downloadImageIds, getDownloadErrorMessage, getImageZipEntries, notifyDownloadResult } from '../../lib/downloadImages'
 import { useTooltip } from '../../hooks/useTooltip'
@@ -20,7 +21,7 @@ import MarkdownRenderer from '../MarkdownRenderer'
 import ViewportTooltip from '../ViewportTooltip'
 import { TooltipButton as AgentActionButton } from '../TooltipButton'
 import { CloseIcon, CopyIcon, DownloadIcon, EditIcon, FavoriteIcon, RefreshIcon, TrashIcon } from '../icons'
-import { t, translateMessage } from '../../lib/i18n'
+import { t, translateMessage, useLanguage } from '../../lib/i18n'
 
 function ChatImageThumb({ imageId, imageIndex, maskImageId, round }: { imageId: string; imageIndex: number; maskImageId?: string | null; round: AgentRound }) {
   const [src, setSrc] = useState<string>(() => getCachedImage(imageId) || '')
@@ -66,7 +67,7 @@ function ChatImageThumb({ imageId, imageIndex, maskImageId, round }: { imageId: 
       {src ? <img src={src} className="h-full w-full object-cover" alt="" /> : <div className="h-full w-full bg-fill" />}
       {maskImageId && (
         <span className="img-tag-badge">
-          MASK
+          {t('common.maskBadge')}
         </span>
       )}
       {commentCount > 0 && <CommentBadge count={commentCount} className={maskImageId ? 'left-1 top-[18px]' : 'left-1 top-1'} />}
@@ -80,7 +81,7 @@ function ChatImageThumb({ imageId, imageIndex, maskImageId, round }: { imageId: 
 function AgentStreamingCursor() {
   return (
     <span
-      aria-label={t('正在生成', 'Generating')}
+      aria-label={t('agentMessageItem.generating')}
       className="ml-1 inline-block h-2 w-2 animate-pulse rounded-full bg-blue-500 align-baseline dark:bg-blue-400"
     />
   )
@@ -124,6 +125,7 @@ export function AgentMessageItem({
   tasks,
   renderBranchControls,
 }: AgentMessageItemProps) {
+  const language = useLanguage()
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
   const setAppMode = useStore((s) => s.setAppMode)
@@ -148,10 +150,32 @@ export function AgentMessageItem({
   const hasRoundFavoriteTasks = favoriteTasksForRound.length > 0
   const allRoundTasksFavorited = hasRoundFavoriteTasks && favoriteTasksForRound.every((task) => task.isFavorite)
   const assistantBlocks = isAssistant ? getAgentAssistantBlocks(round ?? null, taskSlotsForRound, tasks, Boolean(message.content.trim())) : []
+  const hasImageOnlyFallback = isAssistant && round?.status === 'done' && round.responseOutput?.length
+    && message.content === '图像已生成。'
+    && assistantBlocks.some((block) => block.type === 'image-task' || block.type === 'deleted-image-task')
+  const isStoppedAssistant = isAssistant && round?.status === 'error' && round.error === AGENT_STOPPED_MESSAGE
+  const localizeStoppedContent = (content: string) => {
+    if (!isStoppedAssistant) return content
+    if (content === AGENT_STOPPED_MESSAGE) return t('appMessages.generationStopped')
+    const suffix = `\n\n${AGENT_STOPPED_MESSAGE}`
+    if (content.endsWith(suffix)) return `${content.slice(0, -suffix.length)}\n\n${t('appMessages.generationStopped')}`
+    return content
+  }
+  const assistantFallbackContent = hasImageOnlyFallback
+    ? t('agentMessageItem.imageGenerated')
+    : localizeStoppedContent(message.content)
+  const requestError = round?.status === 'error' && isAssistant && message.content.startsWith('请求失败：')
+    ? (() => {
+        const [rawMainErr, ...rawHints] = message.content.replace(/^请求失败：/, '').split('\n提示：')
+        const mainErr = translateMessage(rawMainErr)
+        const hints = rawHints.map((hint) => translateMessage(`提示：${hint}`))
+        return { mainErr, hints, copyText: [mainErr, ...hints].join('\n') }
+      })()
+    : null
   const inputImagesForRound = (round?.inputImageIds || []).map((id) => ({ id, dataUrl: '' }))
   const parts = getPromptMentionParts(message.content, inputImagesForRound)
 
-  const handleCopyMessage = async (content: string, successMessage = t('提示词已复制', 'Prompt copied'), failureMessage = t('复制提示词失败', 'Could not copy the prompt')) => {
+  const handleCopyMessage = async (content: string, successMessage = t('common.promptCopied'), failureMessage = t('common.couldNotCopyThePrompt')) => {
     try {
       await copyTextToClipboard(content)
       showToast(successMessage, 'success')
@@ -178,16 +202,17 @@ export function AgentMessageItem({
       if ((selection.anchorNode && target.contains(selection.anchorNode)) || (selection.focusNode && target.contains(selection.focusNode))) return
     }
 
-    void handleCopyMessage(content, t('完整报错已复制', 'Error details copied'), t('复制完整报错失败', 'Could not copy the full error'))
+    void handleCopyMessage(content, t('common.errorDetailsCopied'), t('agentMessageItem.couldNotCopyTheFullError'))
   }
 
   const handleDeleteMessage = (targetRound: AgentRound) => {
     const isUserMessage = message.role === 'user'
     setConfirmDialog({
-      title: isUserMessage ? t('删除轮次', 'Delete turn') : t('删除消息', 'Delete message'),
+      title: isUserMessage ? t('agentMessageItem.deleteTurn') : t('agentMessageItem.deleteMessage'),
       message: isUserMessage
-        ? t('确定要删除这条用户消息及其所有回复和生成的图片吗？后续消息会被保留。', 'Delete this message, all its replies and their generated images? Later messages will be kept.')
-        : t('确定要删除这条消息吗？这会同时删除这条回复生成的图片。', 'Delete this reply and all images it generated?'),
+        ? t('agentMessageItem.deleteThisMessageAllItsRepliesAnd')
+        : t('agentMessageItem.deleteThisReplyAndAllImagesIt'),
+      tone: 'danger',
       awaitAction: true,
       action: async () => {
         try {
@@ -195,22 +220,22 @@ export function AgentMessageItem({
             ? await deleteAgentRound(conversation.id, targetRound.id)
             : await deleteAgentAssistantMessage(conversation.id, message.id)
           if (result === 'running') {
-            showToast(t('相关轮次仍在生成，请等待完成或先停止生成', 'Wait for generation to finish or stop it first'), 'info')
+            showToast(t('agentMessageItem.waitForGenerationToFinishOrStop'), 'info')
             return true
           }
           if (result === 'not-found') {
-            showToast(isUserMessage ? t('该轮次已不存在', 'This turn is gone') : t('该消息已不存在', 'This message is gone'), 'info')
+            showToast(isUserMessage ? t('agentMessageItem.thisTurnIsGone') : t('agentMessageItem.thisMessageIsGone'), 'info')
             return true
           }
           if (result === 'deleted-with-warning') {
-            showToast(t('已删除，但本地存储或图片清理未完成', 'Deleted. The app could not finish updating local storage or removing images.'), 'error')
+            showToast(t('agentMessageItem.deletedTheAppCouldNotFinishUpdating'), 'error')
             return true
           }
-          showToast(isUserMessage ? t('已删除轮次', 'Turn deleted') : t('已删除消息', 'Message deleted'), 'success')
+          showToast(isUserMessage ? t('agentMessageItem.turnDeleted') : t('agentMessageItem.messageDeleted'), 'success')
           return true
         } catch (err) {
           console.error(err)
-          showToast(isUserMessage ? t('删除轮次失败', 'Could not delete the turn') : t('删除消息失败', 'Could not delete the message'), 'error')
+          showToast(isUserMessage ? t('agentMessageItem.couldNotDeleteTheTurn') : t('agentMessageItem.couldNotDeleteTheMessage'), 'error')
           return false
         }
       },
@@ -219,10 +244,10 @@ export function AgentMessageItem({
 
   const handleReuse = (task: TaskRecord) => {
     setConfirmDialog({
-      title: t('切换到画廊模式？', 'Switch to Gallery?'),
-      message: t('复用参数会应用到画廊输入区。切换到画廊模式后，当前 Agent 对话仍会保留。', 'Reuse these parameters in Gallery. Your Agent chat will be kept.'),
-      confirmText: t('切换并复用', 'Switch and reuse'),
-      cancelText: t('取消', 'Cancel'),
+      title: t('agentMessageItem.switchToGallery'),
+      message: t('agentMessageItem.reuseTheseParametersInGalleryYourAgent'),
+      confirmText: t('agentMessageItem.switchAndReuse'),
+      cancelText: t('common.cancel'),
       action: () => {
         setAppMode('gallery')
         void reuseConfig(task)
@@ -260,7 +285,7 @@ export function AgentMessageItem({
         >
           <div className="mb-2 flex items-center justify-between gap-4 text-sm text-fg-muted">
             <span className="font-medium">
-              <span className={isAssistant ? 'text-tone-blue font-semibold' : 'text-fg-body font-semibold'}>{isAssistant ? 'Agent' : t('用户', 'You')}</span> <span className="opacity-60 font-normal ml-1">{t('· 第 {0} 轮', '· Turn {0}', round?.index ?? '?')}</span>
+              <span className={isAssistant ? 'text-tone-blue font-semibold' : 'text-fg-body font-semibold'}>{isAssistant ? 'Agent' : t('agentMessageItem.you')}</span> <span className="opacity-60 font-normal ml-1">{t('agentMessageItem.turn', { value: round?.index ?? '?' })}</span>
             </span>
           </div>
 
@@ -278,37 +303,29 @@ export function AgentMessageItem({
             </div>
           )}
 
-          {round?.status === 'error' && isAssistant && message.content.startsWith('请求失败：') ? (
+          {requestError ? (
             <div
               data-selectable-text
               className="relative -m-2 flex cursor-copy select-text flex-col rounded-xl p-2 transition-colors hover:bg-danger-hover"
               {...errorTooltip.handlers}
               onPointerDown={handleErrorCopyPointerDown}
-              onClick={(e) => handleErrorCopyClick(e, message.content)}
+              onClick={(e) => handleErrorCopyClick(e, requestError.copyText)}
             >
-              {(() => {
-                const content = message.content.replace(/^请求失败：/, '')
-                const [mainErr, ...hints] = content.split('\n提示：')
-                return (
-                  <>
-                    <div className="flex items-start gap-2 text-tone-red">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-[18px] h-[18px] mt-[1.5px] flex-shrink-0">
-                        <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
-                      </svg>
-                      <div className="whitespace-pre-wrap text-sm leading-relaxed break-words font-medium">
-                        {translateMessage(mainErr)}
-                      </div>
-                    </div>
-                    {hints.length > 0 && (
-                      <div className="pl-[26px] mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-fg-muted break-words opacity-90">
-                        {hints.map((hint, index) => <div key={index}>{translateMessage('提示：' + hint)}</div>)}
-                      </div>
-                    )}
-                  </>
-                )
-              })()}
+              <div className="flex items-start gap-2 text-tone-red">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-[18px] h-[18px] mt-[1.5px] flex-shrink-0">
+                  <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+                </svg>
+                <div className="whitespace-pre-wrap text-sm leading-relaxed break-words font-medium">
+                  {requestError.mainErr}
+                </div>
+              </div>
+              {requestError.hints.length > 0 && (
+                <div className="pl-[26px] mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-fg-muted break-words opacity-90">
+                  {requestError.hints.map((hint, index) => <div key={index}>{hint}</div>)}
+                </div>
+              )}
               <ViewportTooltip visible={errorTooltip.visible} className="whitespace-nowrap">
-                {t('点击复制完整报错', 'Click to copy the full error')}
+                {t('agentMessageItem.clickToCopyTheFullError')}
               </ViewportTooltip>
             </div>
           ) : (
@@ -317,7 +334,7 @@ export function AgentMessageItem({
                 <>
                   {assistantBlocks.length > 0 ? assistantBlocks.map((block, blockIndex) => {
                     if (block.type === 'web-search') return <AgentWebSearchStatusLines key={block.key} statuses={[block.status]} />
-                    if (block.type === 'text') return <div key={block.key} className={blockIndex > 0 ? 'mt-3' : undefined}><MarkdownRenderer content={block.content ?? message.content} streaming={isStreamingAssistant} /></div>
+                    if (block.type === 'text') return <div key={block.key} className={blockIndex > 0 ? 'mt-3' : undefined}><MarkdownRenderer content={localizeStoppedContent(block.content ?? assistantFallbackContent)} streaming={isStreamingAssistant} /></div>
                     if (block.type === 'batch-params') {
                       return (
                         <div key={block.key} className={blockIndex > 0 ? 'mt-3' : undefined}>
@@ -329,7 +346,7 @@ export function AgentMessageItem({
                       return (
                         <div key={block.key} className="mt-4 w-full min-w-[16rem] max-w-sm rounded-xl bg-fill-subtle border border-dashed border-line p-4 flex min-h-[120px] flex-col items-center justify-center text-fg-faint" onClick={(e) => e.stopPropagation()}>
                           <TrashIcon className="w-6 h-6 mb-2 opacity-50" />
-                          <span className="text-xs">[Image Removed]</span>
+                          <span className="text-xs">{t('agentMessageItem.imageRemoved')}</span>
                         </div>
                       )
                     }
@@ -338,10 +355,10 @@ export function AgentMessageItem({
                         <TaskCard
                           task={block.task}
                           disableSwipe={true}
-                          onClick={() => setDetailTaskId(block.task.id)}
+                          onClick={() => setDetailTaskId(block.task.id, round ? { type: 'agent-round', conversationId: conversation.id, roundId: round.id } : null)}
                           onReuse={() => handleReuse(block.task)}
                           onEditOutputs={() => editOutputs(block.task)}
-                          onDelete={() => setConfirmDialog({ title: t('删除任务', 'Delete task'), message: t('确定要删除这个任务吗？', 'Delete this task?'), action: () => removeTask(block.task) })}
+                          onDelete={() => setConfirmDialog({ title: t('common.deleteTask'), message: t('agentMessageItem.deleteThisTask'), tone: 'danger', action: () => removeTask(block.task) })}
                         />
                       </div>
                     )
@@ -350,7 +367,7 @@ export function AgentMessageItem({
               ) : parts.some((part) => part.type === 'mention') ? (
                 <div className="whitespace-pre-wrap break-words">
                   {parts.map((part, i) =>
-                    part.type === 'text' ? <span key={i}>{part.text}</span> : <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-tint-blue-strong text-tone-blue-strong text-xs font-medium mx-0.5 align-baseline">{part.text}</span>,
+                    part.type === 'text' ? <span key={i}>{part.text}</span> : <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-tint-blue-strong text-tone-blue-strong text-xs font-medium mx-0.5 align-baseline">{formatMentionDisplayLabel(part.text, language)}</span>,
                   )}
                 </div>
               ) : (
@@ -365,9 +382,9 @@ export function AgentMessageItem({
             <div className="flex min-w-0 items-center gap-2">
               {isEditing && (
                 <div className="inline-flex items-center rounded-md bg-tint-blue-strong px-2 py-1 text-xs text-tone-blue-strong">
-                  <span className="truncate">{t('正在编辑', 'Editing')}</span>
+                  <span className="truncate">{t('agentMessageItem.editing')}</span>
                   <AgentActionButton
-                    tooltip={t('取消编辑', 'Cancel editing')}
+                    tooltip={t('agentMessageItem.cancelEditing')}
                     className="ml-1 -mr-1 p-0.5 rounded-full hover:bg-blue-200 dark:hover:bg-blue-500/40 transition-colors"
                     onClick={(e) => {
                       e.stopPropagation()
@@ -384,17 +401,18 @@ export function AgentMessageItem({
               {isStreamingAssistant ? null : isAssistant ? (
                 <>
                   <AgentActionButton
-                    tooltip={t('复制输出文本', 'Copy response text')}
+                    tooltip={t('agentMessageItem.copyResponseText')}
                     className={`p-1.5 rounded-md transition-colors ${message.content.trim() ? 'text-fg-faint hover:text-fg-body hover:bg-fill' : 'text-fg-disabled opacity-50 cursor-not-allowed'}`}
                     disabled={!message.content.trim()}
                     onClick={() => {
-                      void handleCopyMessage(getAgentAssistantCopyContent(message.content, assistantBlocks), t('输出文本已复制', 'Response text copied'), t('复制输出文本失败', 'Could not copy the response text'))
+                      const copyFallback = requestError ? requestError.copyText : assistantFallbackContent
+                      void handleCopyMessage(localizeStoppedContent(getAgentAssistantCopyContent(copyFallback, assistantBlocks)), t('agentMessageItem.responseTextCopied'), t('agentMessageItem.couldNotCopyTheResponseText'))
                     }}
                   >
                     <CopyIcon className="w-4 h-4" />
                   </AgentActionButton>
                   <AgentActionButton
-                    tooltip={t('重新生成', 'Regenerate')}
+                    tooltip={t('agentMessageItem.regenerate')}
                     className="p-1.5 rounded-md text-fg-faint hover:text-blue-500 hover:bg-tint-blue transition-colors"
                     onClick={() => {
                       if (round) void retryAgentMessage(conversation.id, round.id, 'assistant')
@@ -404,7 +422,7 @@ export function AgentMessageItem({
                   </AgentActionButton>
                   {!privacyMode && (
                     <AgentActionButton
-                      tooltip={allRoundTasksFavorited ? t('编辑收藏夹', 'Edit collections') : t('收藏所有图片', 'Add all images to collections')}
+                      tooltip={allRoundTasksFavorited ? t('common.editCollections') : t('agentMessageItem.addAllImagesToCollections')}
                       className={`p-1.5 rounded-md transition-colors ${hasRoundFavoriteTasks ? (allRoundTasksFavorited ? 'text-yellow-500 hover:bg-tint-yellow' : 'text-fg-faint hover:text-yellow-500 hover:bg-tint-yellow') : 'text-fg-disabled opacity-50 cursor-not-allowed'}`}
                       disabled={!hasRoundFavoriteTasks}
                       onClick={() => {
@@ -416,7 +434,7 @@ export function AgentMessageItem({
                     </AgentActionButton>
                   )}
                   <AgentActionButton
-                    tooltip={t('下载所有图片', 'Download all images')}
+                    tooltip={t('agentMessageItem.downloadAllImages')}
                     className={`p-1.5 rounded-md transition-colors ${hasRoundTasks ? 'text-fg-faint hover:text-green-500 hover:bg-tint-green' : 'text-fg-disabled opacity-50 cursor-not-allowed'}`}
                     disabled={!hasRoundTasks}
                     onClick={handleDownloadRoundImages}
@@ -424,7 +442,7 @@ export function AgentMessageItem({
                     <DownloadIcon className="w-4 h-4" />
                   </AgentActionButton>
                   <AgentActionButton
-                    tooltip={t('删除消息', 'Delete message')}
+                    tooltip={t('agentMessageItem.deleteMessage')}
                     className="p-1.5 hover:text-tone-red hover:bg-danger-hover rounded-md transition-colors"
                     onClick={() => {
                       if (round) handleDeleteMessage(round)
@@ -436,7 +454,7 @@ export function AgentMessageItem({
               ) : (
                 <>
                   <AgentActionButton
-                    tooltip={t('复制提示词', 'Copy prompt')}
+                    tooltip={t('common.copyPrompt')}
                     className="p-1.5 rounded-md hover:text-fg-body hover:bg-fill transition-colors"
                     onClick={() => {
                       // 与画廊一致，复制实际发送给接口的文字
@@ -446,7 +464,7 @@ export function AgentMessageItem({
                     <CopyIcon className="w-4 h-4" />
                   </AgentActionButton>
                   <AgentActionButton
-                    tooltip={t('重新发送', 'Resend')}
+                    tooltip={t('agentMessageItem.resend')}
                     className="p-1.5 rounded-md hover:text-blue-500 hover:bg-tint-blue transition-colors"
                     onClick={() => {
                       if (round) void retryAgentMessage(conversation.id, round.id, 'user')
@@ -455,7 +473,7 @@ export function AgentMessageItem({
                     <RefreshIcon className="w-4 h-4" />
                   </AgentActionButton>
                   <AgentActionButton
-                    tooltip={t('编辑', 'Edit')}
+                    tooltip={t('common.edit')}
                     className="p-1.5 rounded-md hover:text-fg-body hover:bg-fill transition-colors"
                     onClick={() => {
                       if (round) void editAgentRoundMessage(conversation.id, round, message.content)
@@ -464,7 +482,7 @@ export function AgentMessageItem({
                     <EditIcon className="w-4 h-4" />
                   </AgentActionButton>
                   <AgentActionButton
-                    tooltip={t('删除', 'Delete')}
+                    tooltip={t('common.delete')}
                     className="p-1.5 hover:text-tone-red hover:bg-danger-hover rounded-md transition-colors"
                     onClick={() => {
                       if (round) handleDeleteMessage(round)
@@ -493,10 +511,10 @@ export function AgentMessageItem({
         <div className="mb-6 flex w-full flex-col items-start gap-2">
           <article className="flex min-w-[16rem] max-w-[95%] flex-col rounded-2xl rounded-tl-sm border border-transparent bg-fill p-4 md:max-w-[85%] lg:max-w-[75%]">
             <div className="mb-2 text-sm text-fg-muted">
-              <span className="text-tone-blue font-semibold">Agent</span> <span className="ml-1 font-normal opacity-60">{t('· 第 {0} 轮', '· Turn {0}', round.index)}</span>
+              <span className="text-tone-blue font-semibold">{t('common.agent')}</span> <span className="ml-1 font-normal opacity-60">{t('agentMessageItem.turn2', { index: round.index })}</span>
             </div>
             <div className="inline-flex items-center gap-1.5 text-sm text-fg-muted">
-              {t('正在生成回复', 'Generating a reply')}
+              {t('agentMessageItem.generatingAReply')}
               <span className="flex gap-1">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current [animation-delay:150ms]" />
@@ -508,7 +526,7 @@ export function AgentMessageItem({
         </div>
       ) : (
         <div className="mb-6 flex items-center gap-2 px-1 text-sm text-fg-muted">
-          {t('此分支暂无回复', 'No reply in this branch yet')}
+          {t('agentMessageItem.noReplyInThisBranchYet')}
           {controls}
         </div>
       )}

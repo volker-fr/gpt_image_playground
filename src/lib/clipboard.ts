@@ -55,11 +55,11 @@ export function canCopyImageToClipboard() {
 
 export function getClipboardFailureMessage(fallback: string, err: unknown) {
   if (isEmbeddedPage() && isClipboardPermissionError(err)) {
-    return t('复制失败：内嵌页面未授予剪贴板权限', 'Could not copy: the embedded page has no clipboard permission')
+    return t('clipboard.embeddedPageClipboardPermission')
   }
 
   if (err instanceof Error && err.message.startsWith('当前浏览器不支持')) {
-    return t('复制失败：{0}', 'Could not copy: {0}', translateMessage(err.message))
+    return t('clipboard.copyFailedWithDetail', { detail: translateMessage(err.message) })
   }
 
   return fallback

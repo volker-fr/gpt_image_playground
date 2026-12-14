@@ -12,7 +12,7 @@ import { useStore } from '../../store'
 import { Checkbox } from '../Checkbox'
 import { CloseIcon, SearchIcon } from '../icons'
 import ViewportTooltip from '../ViewportTooltip'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { translateSettingsMessage } from '../../lib/settingsMessages'
 
 interface Props {
@@ -24,6 +24,7 @@ interface Props {
 }
 
 export default function ModelListModal({ profile, customProvider, mapping, onClose, onSave }: Props) {
+  useLanguage()
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const [catalog, setCatalog] = useState<string[] | null>(null)
   const [error, setError] = useState('')
@@ -49,7 +50,7 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
       if (closed) return
       const reason = controller.signal.reason ?? err
       console.warn('获取模型列表失败', reason)
-      setError(reason instanceof Error ? reason.message : t('获取模型列表失败', 'Could not fetch the model list'))
+      setError(reason instanceof Error ? reason.message : t('modelListModal.couldNotFetchTheModelList'))
     }).finally(() => clearTimeout(timer))
     return () => {
       closed = true
@@ -85,8 +86,8 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
       return
     }
     setConfirmDialog({
-      title: t('包含不支持的模型', 'Contains unsupported models'),
-      message: t('以下模型在当前配置下不受支持，无法直接保存。', 'These models are unsupported in the current configuration. Remove them before saving.'),
+      title: t('modelListModal.containsUnsupportedModels'),
+      message: t('modelListModal.theseModelsAreUnsupportedInTheCurrent'),
       content: (
         <ul className="space-y-1.5 text-xs text-fg-secondary">
           {unsupported.map((item) => (
@@ -99,12 +100,12 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
       ),
       buttons: [
         {
-          label: t('返回修改', 'Back to editing'),
+          label: t('modelListModal.backToEditing'),
           tone: supported.length ? 'secondary' : 'primary',
           action: () => {},
         },
         ...(supported.length ? [{
-          label: t('移除不支持的模型并保存', 'Remove unsupported models and save'),
+          label: t('modelListModal.removeUnsupportedModelsAndSave'),
           tone: 'primary' as const,
           action: () => onSave(supported),
         }] : []),
@@ -114,7 +115,7 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
   const bulkButton = 'rounded-md px-2 py-1.5 text-xs font-medium text-fg-secondary hover:bg-fill-hover'
   const layer = useDialogLayer(onClose)
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={t('获取模型列表', 'Fetch model list')} data-no-drag-select
+    <div role="dialog" aria-modal="true" aria-label={t('common.fetchModelList')} data-no-drag-select
       className="modal-shell"
       onClick={onClose}
     >
@@ -122,17 +123,17 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
       <div onClick={(e) => e.stopPropagation()}
         className="relative z-10 flex max-h-[85dvh] w-full max-w-lg flex-col gap-3 modal-panel p-5 text-fg-body animate-confirm-in">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-fg">{t('获取模型列表', 'Fetch model list')}</h3>
-          <button aria-label={t('关闭', 'Close')} onClick={onClose} className="modal-close"><CloseIcon className="h-5 w-5" /></button>
+          <h3 className="text-base font-bold text-fg">{t('common.fetchModelList')}</h3>
+          <button aria-label={t('common.close')} onClick={onClose} className="modal-close"><CloseIcon className="h-5 w-5" /></button>
         </div>
         {error ? (
           <div role="alert" className="custom-scrollbar overflow-auto break-words text-sm">
-            {translateSettingsMessage(error)} <button className="text-blue-500" onClick={() => setAttempt(attempt + 1)}>{t('重试', 'Retry')}</button>
+            {translateSettingsMessage(error)} <button className="text-blue-500" onClick={() => setAttempt(attempt + 1)}>{t('common.retry')}</button>
           </div>
-        ) : catalog === null ? <p role="status" className="text-sm">{t('正在获取模型列表…', 'Fetching models…')}</p> : (
+        ) : catalog === null ? <p role="status" className="text-sm">{t('modelListModal.fetchingModels')}</p> : (
           <>
             <div className="flex shrink-0 gap-5 border-b border-line">
-              {[t('卡片列表', 'Cards'), t('文本列表', 'Text list')].map((label, i) => (
+              {[t('modelListModal.cards'), t('modelListModal.textList')].map((label, i) => (
                 <button key={i} aria-pressed={textMode === Boolean(i)} onClick={() => {
                   if (textMode && i === 0) {
                     const models = [...selected]
@@ -145,7 +146,7 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
               ))}
             </div>
             {textMode ? (
-              <textarea aria-label={t('模型列表', 'Model list')} placeholder={t('每行一个模型 ID', 'One model ID per line')} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
+              <textarea aria-label={t('modelListModal.modelList')} placeholder={t('modelListModal.oneModelIdPerLine')} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
                 className="custom-scrollbar ios-rounded-scroll-fix [scrollbar-gutter:stable] h-[22rem] min-h-0 resize-none overflow-y-auto rounded-xl border border-line bg-transparent px-3.5 py-3 font-mono text-xs leading-relaxed focus:border-blue-400 focus:outline-none dark:focus:border-blue-400" />
             ) : (
               <div className="flex h-[22rem] min-h-0 flex-col gap-2.5">
@@ -154,8 +155,8 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
                     <SearchIcon className="h-4 w-4 shrink-0 text-fg-faint" />
                     <input
                       type="search"
-                      aria-label={t('搜索模型', 'Search models')}
-                      placeholder={t('搜索模型', 'Search models')}
+                      aria-label={t('common.searchModels')}
+                      placeholder={t('common.searchModels')}
                       value={query}
                       onChange={(e) => {
                         setHoveredModel(null)
@@ -166,8 +167,8 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
                     />
                   </label>
                   <div className="flex shrink-0">
-                    <button className={bulkButton} onClick={() => changeSelection(visibleSupported, true)}>{t('全选', 'Select all')}</button>
-                    <button className={bulkButton} onClick={() => changeSelection(matched, false)}>{t('清除', 'Clear')}</button>
+                    <button className={bulkButton} onClick={() => changeSelection(visibleSupported, true)}>{t('common.selectAll')}</button>
+                    <button className={bulkButton} onClick={() => changeSelection(matched, false)}>{t('common.clear')}</button>
                   </div>
                 </div>
                 <div className="custom-scrollbar [scrollbar-gutter:stable] min-h-0 flex-1 space-y-2 overflow-y-auto">
@@ -204,14 +205,14 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
                       </ViewportTooltip>
                     </div>
                   ))}
-                  {!matched.length && <p className="px-3 py-6 text-center text-sm text-fg-muted">{query ? t('没有匹配的模型', 'No matching models') : t('供应商未返回模型', 'The provider returned no models')}</p>}
+                  {!matched.length && <p className="px-3 py-6 text-center text-sm text-fg-muted">{query ? t('common.noMatchingModels') : t('modelListModal.theProviderReturnedNoModels')}</p>}
                 </div>
               </div>
             )}
             <div className="flex items-center justify-between">
-              <span className="text-xs text-fg-muted">{t('已选 {0} 个模型', 'Selected: {0}', selected.size)}</span>
+              <span className="text-xs text-fg-muted">{t('modelListModal.selected', { size: selected.size })}</span>
               <button disabled={!selected.size} className="rounded-xl btn-primary px-5 py-2 text-sm font-medium disabled:opacity-50"
-                onClick={handleSave}>{t('保存', 'Save')}</button>
+                onClick={handleSave}>{t('common.save')}</button>
             </div>
           </>
         )}

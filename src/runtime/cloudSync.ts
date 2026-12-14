@@ -144,7 +144,7 @@ async function runCloudSyncOperation<T>(opts: {
       useSyncStatus.setState({ syncing: false })
     }
   }, () => {
-    if (!opts.silent) state.showToast(t('另一个标签页正在执行云同步操作，请稍后再试', 'Another tab is syncing. Try again shortly.'), 'info')
+    if (!opts.silent) state.showToast(t('cloudSync.anotherTabIsSyncingTryAgainShortly'), 'info')
     return opts.emptyResult
   }), () => opts.emptyResult)
 }
@@ -383,7 +383,8 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
         if (downloadedImages) summaryParts.push(`下载 ${downloadedImages} 张图片`)
         if (settingsUpdated) summaryParts.push('已更新配置')
         const hasAnySyncedChange = Boolean(outboundTaskDelta || outboundSettingsDelta || taskResult?.hasEntityChanges || settingsUpdated)
-        const summary = summaryParts.length ? summaryParts.join('，') : (hasAnySyncedChange ? '已同步变更' : '已是最新')
+        const isUpToDate = !summaryParts.length && !hasAnySyncedChange
+        const summary = summaryParts.length ? summaryParts.join('，') : (isUpToDate ? '已是最新' : '已同步变更')
 
         const nextPendingDeletes: PendingSyncDeletes = {
           tasks: syncTasks ? {} : localSync.pendingDeletes.tasks,
@@ -486,9 +487,9 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
           }
         }
 
-        useStore.getState().showToast(summary === '已是最新'
-          ? t('同步完成，当前已是最新', 'Sync complete. You’re up to date.')
-          : t('同步完成：{0}', 'Sync complete: {0}', translateSyncSummary(summary)), 'success')
+        useStore.getState().showToast(isUpToDate
+          ? t('cloudSync.syncCompleteYouReUpToDate')
+          : t('cloudSync.syncComplete', { translateSyncSummary: translateSyncSummary(summary) }), 'success')
 
         return {
           synced: true,
@@ -504,19 +505,19 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
     },
     onError: (err, signal) => {
       if (signal.aborted) {
-        useStore.getState().showToast(t('已取消同步', 'Sync canceled'), 'info')
+        useStore.getState().showToast(t('cloudSync.syncCanceled'), 'info')
         return { ...emptyResult, canceled: true }
       }
       console.error('syncCloudData failed', err)
       if (reason === 'manual') {
-        const dialog = createSettingsErrorDialog(t('云同步失败', 'Cloud sync failed'), err)
+        const dialog = createSettingsErrorDialog(t('cloudSync.cloudSyncFailed'), err)
         if (syncSettingsEnabled && err instanceof SettingsConflictError) {
-          dialog.message += '\n\n' + t('如需跳过配置仅同步历史数据，可在「设置 → 云同步」中取消勾选「包含配置」。', 'To sync history only, clear Include configurations in Settings → Cloud sync.')
+          dialog.message += '\n\n' + t('cloudSync.toSyncHistoryOnlyClearIncludeConfigurations')
         }
         useStore.getState().setConfirmDialog(dialog)
       } else {
         const detail = err instanceof Error ? err.message.trim() : String(err).trim()
-        useStore.getState().showToast(detail ? t('启动自动同步失败：{0}', 'Startup sync failed: {0}', translateSettingsMessage(detail)) : t('启动自动同步失败', 'Startup sync failed'), 'error')
+        useStore.getState().showToast(detail ? t('cloudSync.startupSyncFailedWithDetail', { detail: translateSettingsMessage(detail) }) : t('cloudSync.startupSyncFailed'), 'error')
       }
       return emptyResult
     },
@@ -610,7 +611,7 @@ export async function cleanupUnusedCloudImages(
         })
 
         if (!unusedKeys.length) {
-          useStore.getState().showToast(t('云端没有可清理的未引用图片', 'No unreferenced cloud images to clean up'), 'info')
+          useStore.getState().showToast(t('cloudSync.noUnreferencedCloudImagesToCleanUp'), 'info')
           return { cleaned: true, deletedCount: 0 }
         }
 
@@ -649,19 +650,19 @@ export async function cleanupUnusedCloudImages(
         }
       }
 
-      useStore.getState().showToast(t('已清理 {0} 个云端未引用图片文件', 'Removed {0} unreferenced cloud image files', deletedCount), 'success')
+      useStore.getState().showToast(t('cloudSync.removedUnreferencedCloudImageFiles', { count: deletedCount }), 'success')
       return { cleaned: true, deletedCount }
     },
     onError: (err, signal) => {
       if (signal.aborted) {
         useStore.getState().showToast(
-          deletedCount > 0 ? t('已取消清理云端图片（已删除 {0} 个文件）', 'Cloud image cleanup canceled. Removed files: {0}.', deletedCount) : t('已取消清理云端图片', 'Cloud image cleanup canceled'),
+          deletedCount > 0 ? t('cloudSync.cloudImageCleanupCanceledRemovedFiles', { count: deletedCount }) : t('cloudSync.cloudImageCleanupCanceled'),
           'info',
         )
         return { cleaned: false, deletedCount, canceled: true }
       }
       console.error('cleanupUnusedCloudImages failed', err)
-      useStore.getState().setConfirmDialog(createSettingsErrorDialog(t('清理云端图片失败', 'Could not clean up cloud images'), err))
+      useStore.getState().setConfirmDialog(createSettingsErrorDialog(t('cloudSync.couldNotCleanUpCloudImages'), err))
       return { cleaned: false, deletedCount }
     },
   })
@@ -766,21 +767,21 @@ export async function clearCloudSyncData(
         }
       }
 
-      useStore.getState().showToast(deletedFiles ? t('已清空云端数据（共删除 {0} 个文件）', 'Cloud data cleared. Removed files: {0}.', deletedFiles) : t('云端当前没有同步数据', 'No synced data in cloud storage'), 'success')
+      useStore.getState().showToast(deletedFiles ? t('cloudSync.cloudDataClearedRemovedFiles', { count: deletedFiles }) : t('cloudSync.noSyncedDataInCloudStorage'), 'success')
       return { cleared: true, deletedFiles }
     },
     onError: (err, signal) => {
       if (signal.aborted) {
         useStore.getState().showToast(
-          deletedFiles > 0 ? t('已取消清空云端数据（已删除 {0} 个文件，建议重新执行清空）', 'Cloud data clearing canceled after removing {0} files. Run the operation again to finish.', deletedFiles) : t('已取消清空云端数据', 'Cloud data clearing canceled'),
+          deletedFiles > 0 ? t('cloudSync.cloudDataClearingCanceledAfterRemovingFiles', { count: deletedFiles }) : t('cloudSync.cloudDataClearingCanceled'),
           'info',
         )
         return { cleared: false, deletedFiles, canceled: true }
       }
       console.error('clearCloudSyncData failed', err)
-      const dialog = createSettingsErrorDialog(t('清空云端数据失败', 'Could not clear cloud data'), err)
+      const dialog = createSettingsErrorDialog(t('cloudSync.couldNotClearCloudData'), err)
       if (deletedFiles > 0) {
-        dialog.message += '\n\n' + t('已有 {0} 个云端文件被删除，建议重新执行清空。', 'Removed {0} cloud files. Run the operation again to finish.', deletedFiles)
+        dialog.message += '\n\n' + t('cloudSync.removedCloudFilesRunTheOperationAgain', { count: deletedFiles })
       }
       useStore.getState().setConfirmDialog(dialog)
       return { cleared: false, deletedFiles }

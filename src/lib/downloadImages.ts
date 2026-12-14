@@ -30,12 +30,12 @@ export { formatExportFileTime } from './exportFileName'
 
 /** 客户端的下载成功提示附上保存位置，便于找到文件 */
 export function withSaveLocation(msg: string, location?: string) {
-  return location ? t('{0}，已保存到 {1}', '{0}, saved to {1}', msg, location) : msg
+  return location ? t('downloadImages.savedTo', { msg, location }) : msg
 }
 
 /** Rust 命令的错误是字符串（例如默认保存地址不可用），附上原因；其他错误只提示下载失败 */
 export function getDownloadErrorMessage(err: unknown) {
-  return typeof err === 'string' ? t('下载失败，{0}', 'Download failed: {0}', err) : t('下载失败', 'Download failed')
+  return typeof err === 'string' ? t('downloadImages.downloadFailed', { err }) : t('downloadImages.downloadFailed2')
 }
 
 export function notifyDownloadResult(
@@ -49,12 +49,12 @@ export function notifyDownloadResult(
     return
   }
   if (result.failCount > 0) {
-    showToast(t('部分下载失败：成功 {0}，失败 {1}', 'Some downloads failed: {0} succeeded, {1} failed', result.successCount, result.failCount), 'error')
+    showToast(t('downloadImages.someDownloadsFailed'), 'error')
     return
   }
   const msg = typeof successMessage === 'function'
     ? successMessage(result.successCount)
-    : successMessage ?? (result.successCount > 1 ? t('下载成功：{0} 张图片', 'Downloaded {0} images', result.successCount) : t('下载成功', 'Download complete'))
+    : successMessage ?? (result.successCount > 1 ? t('downloadImages.downloadedImages', { count: result.successCount }) : t('common.downloadComplete'))
   showToast(withSaveLocation(msg, result.location), 'success')
 }
 
@@ -170,7 +170,7 @@ async function getImageBlob(imageIdOrUrl: string): Promise<Blob> {
   }
 
   const res = await apiFetch(src)
-  if (!res.ok && !src.startsWith('data:')) throw new Error(`读取图片失败：${imageIdOrUrl}`)
+  if (!res.ok && !src.startsWith('data:')) throw new Error(t('downloadImages.couldNotReadImage', { target: imageIdOrUrl }))
   return await res.blob()
 }
 

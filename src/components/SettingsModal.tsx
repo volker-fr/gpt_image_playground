@@ -191,12 +191,12 @@ export default function SettingsModal() {
     dataTransferToastAtRef.current = now
     showToast(
       dataTransferMode === 'export'
-        ? t('正在导出', 'Exporting')
+        ? t('settingsModal.exporting')
         : dataTransferMode === 'sync'
-          ? t('正在同步', 'Syncing')
+          ? t('settingsModal.syncing')
           : dataTransferMode === 'clear'
-            ? t('正在清除数据', 'Clearing data')
-            : t('正在导入', 'Importing'),
+            ? t('settingsModal.clearingData')
+            : t('settingsModal.importing'),
       'info',
     )
   }
@@ -260,14 +260,14 @@ export default function SettingsModal() {
         <div className="flex items-center justify-between shrink-0 p-5 border-b border-line">
           <h3 className="text-base font-bold text-fg flex items-center gap-2">
             <SettingsIcon className="w-5 h-5 text-blue-500" />
-            {t('设置', 'Settings')}
+            {t('common.settings')}
           </h3>
           <div className="flex items-center gap-3">
             <span className="text-sm text-fg-faint font-mono select-none">v{__APP_VERSION__}</span>
             <button
               onClick={handleClose}
               className="modal-close"
-              aria-label={t('关闭', 'Close')}
+              aria-label={t('common.close')}
             >
               <CloseIcon className="h-5 w-5" />
             </button>
