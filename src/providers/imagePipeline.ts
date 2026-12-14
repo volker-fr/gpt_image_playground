@@ -71,7 +71,7 @@ export interface CallApiOptions {
   agent?: boolean
   onPromptHintsPrepared?: (hints: TaskRecord['promptHints']) => void
   onFalRequestEnqueued?: (request: { requestId: string; endpoint: string }) => void
-  onCustomTaskEnqueued?: (task: { taskId: string }) => void
+  onCustomTaskEnqueued?: (task: { taskId: string; background?: true }) => void | Promise<void>
   /** 已收到最终生成响应，后续下载使用请求自身的超时 */
   onResultReceived?: () => void
   onPartialImage?: (partial: { image: string; partialImageIndex?: number; requestIndex?: number }) => void

@@ -6,7 +6,7 @@ import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from '../lib/devProxy'
 import { t, useLanguage } from '../lib/i18n'
 import { isTauri } from '../lib/platform'
-import { isPresetProfileLocked } from '../lib/presetConfig'
+import { getPresetProfile, isPresetProfileLocked } from '../lib/presetConfig'
 import { isProfileApiProxyEligible, isSameModelListConnection, prepareSettingsForCommit } from '../lib/settingsActions'
 import { splitModelList } from '../providers/profileConfig'
 import { builtinAdapters, findProviderAdapter } from '../providers/registry'
@@ -141,7 +141,8 @@ export default function SettingsModal() {
   }
 
   const updateActiveProfile = (patch: Partial<ApiProfile>, commit = false, profileId = activeProfile.id) => {
-    if (isPresetProfileLocked(profileId) && (Object.keys(patch).length !== 1 || patch.apiKey === undefined)) return
+    if (isPresetProfileLocked(profileId) && (Object.keys(patch).length !== 1 ||
+      (patch.apiKey === undefined && (patch.backgroundJobs === undefined || getPresetProfile(profileId)?.backgroundJobs === undefined)))) return
     const current = draftRef.current
     const nextDraft = {
       ...current,

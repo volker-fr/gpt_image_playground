@@ -4,6 +4,7 @@ export interface CustomRequestCapabilities {
   model: CustomProviderDefinition
   submit: CustomProviderSubmitMapping
   poll: CustomProviderDefinition['poll']
+  backgroundJob?: true
   imageSize: CustomProviderDefinition['imageSize']
   maps: (param: string) => boolean
   aspectRatio: boolean
@@ -71,7 +72,8 @@ export function getCustomRequestCapabilities(
 ): CustomRequestCapabilities | undefined {
   if (!provider) return undefined
   const model = resolveCustomProviderModel(provider, profile.model)
-  const submit = edit ? model.editSubmit ?? model.submit : model.submit
+  const background = profile.backgroundJobs ? model.backgroundJobs : undefined
+  const submit = background?.submit ?? (edit ? model.editSubmit ?? model.submit : model.submit)
   const maps = getSubmitParamMapping(submit)
   const files = submit.method !== 'GET' && submit.contentType === 'multipart' ? submit.files : undefined
   const allData = maps('$inputImages.dataUrls') || maps('$inputImages.base64') || Boolean(files?.some((file) => file.source === 'inputImages'))
@@ -83,11 +85,12 @@ export function getCustomRequestCapabilities(
     urlSlots.add(inputLimit)
   }
   const sizeUsesRatio = model.imageSize?.mode === 'aspect-ratio' || (!model.imageSize && family !== null)
-  const pixelSize = maps('$params.size') || maps('$size.pixels')
+  const pixelSize = maps('$params.size') || maps('$size.pixels') || (maps('$size.width') && maps('$size.height'))
   const seedreamSize = !model.imageSize && family === 'seedream' && pixelSize
   return {
     submit,
-    poll: model.poll,
+    poll: background?.poll ?? model.poll,
+    backgroundJob: background ? true : undefined,
     maps,
     aspectRatio: maps('$params.aspect_ratio') || (sizeUsesRatio && maps('$params.size')) || seedreamSize,
     resolution: maps('$params.resolution') || maps('$resolution.upper') || maps('$resolution.lower') || seedreamSize,

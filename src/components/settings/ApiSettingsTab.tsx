@@ -5,7 +5,7 @@ import { DEFAULT_SVG_MODEL, getImageModelFamily, isGeminiTextModel, isGptImage26
 import { normalizeStreamPartialImages } from '../../lib/defaultApiUrl'
 import { getProfileModelListCheckRole } from '../../lib/modelSupportHelpers'
 import { isTauri } from '../../lib/platform'
-import { getPresetProfileDescription, isPresetConfigOnlyEnabled, isPresetProviderDeletionPrevented, isPresetProviderLocked } from '../../lib/presetConfig'
+import { getPresetProfile, getPresetProfileDescription, isPresetConfigOnlyEnabled, isPresetProviderDeletionPrevented, isPresetProviderLocked } from '../../lib/presetConfig'
 import { getApiProfileDisplayName } from '../../lib/profileDisplay'
 import { getApiProviderDisplayLabel } from '../../lib/providerDisplay'
 import { applyCustomProviderDeletion } from '../../lib/settingsActions'
@@ -322,6 +322,21 @@ export default function ApiSettingsTab({
           description={proxy.locked
             ? t('apiSettingsTab.thisDeploymentRequiresTheProxyRequestsGo')
             : t('apiSettingsTab.theServerForwardsRequestsToTheUpstream')}
+        />
+      )}
+
+      {activeCustomProvider?.backgroundJobs && (
+        <SettingRow
+          label={t('apiSettingsTab.backgroundJobs')}
+          control={(
+            <Switch
+              checked={activeProfile.backgroundJobs === true}
+              onChange={(checked) => updateActiveProfile({ backgroundJobs: checked }, true)}
+              disabled={activeProfileLocked && getPresetProfile(activeProfile.id)?.backgroundJobs === undefined}
+              label={t('apiSettingsTab.backgroundJobs')}
+            />
+          )}
+          description={t('apiSettingsTab.backgroundJobsDescription')}
         />
       )}
 

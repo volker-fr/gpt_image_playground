@@ -14,6 +14,34 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('后台任务回执写入后才显示关页提示', async () => {
+  const task: TaskRecord = {
+    id: 'background', prompt: 'example', params: DEFAULT_PARAMS, inputImageIds: [], outputImages: [],
+    apiProvider: 'example', apiModel: 'original-model', status: 'running', createdAt: 1,
+    elapsed: null, finishedAt: null, error: null,
+  }
+  useStore.setState({ tasks: [task] })
+  let finishWrite!: (key: IDBValidKey) => void
+  const write = new Promise<IDBValidKey>((resolve) => { finishWrite = resolve })
+  const save = vi.spyOn(db, 'putTask').mockReturnValue(write)
+  const toast = vi.spyOn(useStore.getState(), 'showToast')
+  const controller = new AbortController()
+  taskRequestControllers.set(task.id, controller)
+  try {
+    const enqueued = getTaskQueueCallbacks(task.id, controller).onCustomTaskEnqueued?.({ taskId: 'job_123', background: true })
+    const asyncJob = { kind: 'custom', jobId: 'job_123', background: true, recoverable: false }
+    expect(save).toHaveBeenCalledWith({ ...task, asyncJob })
+    expect(toast).not.toHaveBeenCalled()
+    expect(useStore.getState().tasks[0].asyncJob).toBeUndefined()
+    finishWrite(task.id)
+    await enqueued
+    expect(useStore.getState().tasks[0].asyncJob).toEqual(asyncJob)
+    expect(toast).toHaveBeenCalledOnce()
+  } finally {
+    stopTaskRequest(task.id)
+  }
+})
+
 it.each(['fal', 'custom'] as const)('使用新旧 %s 回执恢复断线任务，持久化统一回执', async (kind) => {
   vi.useFakeTimers()
   const profile = kind === 'fal' ? createDefaultFalProfile() : createDefaultOpenAIProfile()

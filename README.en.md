@@ -489,6 +489,7 @@ Fields for each item in `profiles`:
 | `provider` | Yes | `"openai"` (OpenAI-compatible), `"google"` (Google), `"xai"` (xAI), `"bytedance"` (ByteDance), `"new-api"` (New API; recommended for New API channels), `"sb2api-async"` (sub2api async), `"fal"` (fal.ai), or a custom provider ID from `customProviders`. |
 | `baseUrl` | Yes | API base URL (see trailing `/` rules below); may be omitted for fal.ai. |
 | `apiProxy` | No | Whether the web app routes requests through the deployment API proxy (default `false`). Ignored by desktop and CLI. |
+| `backgroundJobs` | No | Enables **Background jobs** for a custom provider with `backgroundJobs.submit` and `backgroundJobs.poll` mappings. Set it to `false` in a locked preset to leave the switch available and off by default. |
 | `apiKey` | No | API key. Recommended to omit so users enter their own. |
 | `apiMode` | No | `"images"` or `"responses"` (default `"images"`). |
 | `model` | Yes | Model ID(s). Separate multiple models with commas; the first is active by default and users can switch on the home screen. |

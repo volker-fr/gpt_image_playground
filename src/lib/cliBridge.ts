@@ -79,6 +79,7 @@ const PROFILE_FIELDS = {
   reasoningEffort: true,
   codexCli: true,
   apiProxy: true,
+  backgroundJobs: false,
   responseFormatB64Json: true,
   streamImages: true,
   streamPartialImages: true,
