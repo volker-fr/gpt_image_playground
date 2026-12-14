@@ -145,6 +145,7 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
       reasoningEffort: profile.reasoningEffort,
       codexCli: profile.codexCli,
       apiProxy: profile.apiProxy,
+      backgroundJobs: profile.backgroundJobs,
       responseFormatB64Json: profile.responseFormatB64Json,
       streamImages: profile.streamImages,
       streamPartialImages: profile.streamPartialImages,
@@ -152,6 +153,7 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
     },
   }
   const savedDraft = providerDrafts[provider]
+  profile = { ...profile, backgroundJobs: savedDraft?.backgroundJobs }
 
   const defaults = getNativeImageProvider(provider)
   if (defaults) {
@@ -274,6 +276,7 @@ function normalizeProviderDraft(
     reasoningEffort: normalizeReasoningEffort(input.reasoningEffort),
     codexCli: typeof input.codexCli === 'boolean' ? input.codexCli : fallback.codexCli,
     apiProxy: typeof input.apiProxy === 'boolean' ? input.apiProxy : fallback.apiProxy,
+    backgroundJobs: typeof input.backgroundJobs === 'boolean' ? input.backgroundJobs : undefined,
     responseFormatB64Json: typeof input.responseFormatB64Json === 'boolean' ? input.responseFormatB64Json : undefined,
     streamImages: typeof input.streamImages === 'boolean' ? input.streamImages : fallback.streamImages,
     streamPartialImages: normalizeStreamPartialImages(input.streamPartialImages, fallback.streamPartialImages),
@@ -351,6 +354,7 @@ export function normalizeApiProfile(
     reasoningEffort: normalizeReasoningEffort(record.reasoningEffort),
     codexCli: options.codexCli && Boolean(record.codexCli),
     apiProxy: provider === 'sb2api-async' ? false : typeof record.apiProxy === 'boolean' ? record.apiProxy : defaults.apiProxy,
+    backgroundJobs: typeof record.backgroundJobs === 'boolean' ? record.backgroundJobs : undefined,
     responseFormatB64Json: typeof record.responseFormatB64Json === 'boolean' ? record.responseFormatB64Json : undefined,
     streamImages,
     streamPartialImages: normalizeStreamPartialImages(record.streamPartialImages, defaults.streamPartialImages),

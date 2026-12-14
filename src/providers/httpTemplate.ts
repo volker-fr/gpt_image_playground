@@ -1,6 +1,6 @@
 import type {
   ApiProfile, CustomProviderDefinition, CustomProviderPollMapping, CustomProviderResultMapping,
-  CustomProviderSubmitMapping, TaskParams,
+  CustomProviderSubmitMapping, TaskAsyncJob, TaskParams,
 } from '../types'
 import { getByPath, resolveCustomProviderModel, supportsResponsesApi, usesGrokImageApi, type resolveImageSpec } from '../domain/image'
 import type { ProviderApiVersion } from './types'
@@ -130,11 +130,13 @@ export function createCustomProviderContext(opts: CallApiOptions, profile: ApiPr
 
   const images = usesGrokImageApi(profile) ? opts.inputImageDataUrls.map((url) => ({ type: 'image_url', url })) : []
   const inputImageUrls = opts.inputImageUrls?.map((url) => isHttpUrl(url) ? url : undefined)
+  const pixels = typeof values.size === 'string' && /^[1-9]\d*x[1-9]\d*$/.test(values.size) ? values.size : undefined
+  const dimensions = pixels?.split('x').map(Number)
   return {
     profile,
     prompt,
     params,
-    size: { pixels: typeof values.size === 'string' && /^[1-9]\d*x[1-9]\d*$/.test(values.size) ? values.size : undefined },
+    size: { pixels, width: dimensions?.[0], height: dimensions?.[1] },
     mode: mode === 'edit' ? 'image-to-image' : 'text-to-image',
     resolution: typeof values.resolution === 'string' ? { upper: values.resolution, lower: values.resolution.toLowerCase() } : undefined,
     grok: images.length === 1 ? { image: images[0] } : images.length > 1 ? { images } : undefined,
@@ -241,7 +243,7 @@ async function submitCustomRequest(
   if (method !== 'GET') {
     if (contentType === 'multipart') {
       const formData = await createCustomMultipartBody(mapping, opts, context)
-      if (shouldReturnBase64(profile)) {
+      if (!request.backgroundJob && shouldReturnBase64(profile)) {
         formData.append('response_format', 'b64_json')
       }
       body = formData
@@ -252,7 +254,7 @@ async function submitCustomRequest(
       )
       headers['Content-Type'] = 'application/json'
       const resolved = resolveTemplateValue(mapping.body ?? {}, context, mapping.omitValues)
-      if (shouldReturnBase64(profile) && isRecord(resolved)) {
+      if (!request.backgroundJob && shouldReturnBase64(profile) && isRecord(resolved)) {
         resolved.response_format = 'b64_json'
       }
       body = JSON.stringify(resolved)
@@ -281,8 +283,10 @@ export async function pollCustomTaskResult(
   mime: string,
   signal?: AbortSignal,
   apiVersion: ProviderApiVersion = 'v1',
+  backgroundJob?: true,
 ): Promise<CallApiResult> {
   const proxyConfig = readClientDevProxyConfig()
+  const useProxy = Boolean(backgroundJob || supportsResponsesApi(profile.provider)) && shouldUseApiProxy(profile.apiProxy, proxyConfig)
   const requestHeaders = createBearerHeaders(profile)
   let isFirstPoll = true
 
@@ -305,7 +309,6 @@ export async function pollCustomTaskResult(
     const taskPath = appendQuery(path, query)
     let taskPayload: unknown
     try {
-      const useProxy = supportsResponsesApi(profile.provider) && shouldUseApiProxy(profile.apiProxy, proxyConfig)
       const taskResponse = await apiFetch(buildProfileApiUrl(profile, taskPath, proxyConfig, useProxy, apiVersion), {
         method: poll.method ?? 'GET',
         headers: requestHeaders,
@@ -350,15 +353,15 @@ export async function pollCustomTaskResult(
 export async function getCustomQueuedImageResult(
   profile: ApiProfile,
   customProvider: CustomProviderDefinition,
-  taskId: string,
+  job: Pick<TaskAsyncJob, 'jobId' | 'background'>,
   params: TaskParams,
   signal?: AbortSignal,
   apiVersion: ProviderApiVersion = 'v1',
 ): Promise<CallApiResult> {
-  customProvider = resolveCustomProviderModel(customProvider, profile.model)
-  if (!customProvider.poll) throw new Error(t('runtimeErrors.customAsyncTaskMissingPoll'))
+  const poll = job.background ? customProvider.backgroundJobs?.poll : resolveCustomProviderModel(customProvider, profile.model).poll
+  if (!poll) throw new Error(t('runtimeErrors.customAsyncTaskMissingPoll'))
   const mime = getImageResponseMime(profile, params)
-  return pollCustomTaskResult(profile, customProvider.poll, taskId, mime, signal, apiVersion)
+  return pollCustomTaskResult(profile, poll, job.jobId, mime, signal, apiVersion, job.background)
 }
 
 export async function callCustomHttpImageApi(
@@ -375,7 +378,7 @@ export async function callCustomHttpImageApi(
     const proxyConfig = readClientDevProxyConfig()
     const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
     const submitMapping = request.submit
-    if (useApiProxy && (submitMapping.taskIdPath || request.poll)) {
+    if (useApiProxy && !request.backgroundJob && (submitMapping.taskIdPath || request.poll)) {
       throw new Error(t('runtimeErrors.apiProxyDoesNotSupportAsyncCustomProvider'))
     }
     const submitPayload = await submitCustomRequest(request, opts, profile, controller, proxyConfig, useApiProxy, context)
@@ -393,8 +396,12 @@ export async function callCustomHttpImageApi(
     }
     if (!request.poll) throw new Error(t('runtimeErrors.asyncApiReturnedTaskIdWithoutPoll'))
     clearTimeout(timeoutId)
-    opts.onCustomTaskEnqueued?.({ taskId })
-    return await pollCustomTaskResult(profile, request.poll, taskId, mime, controller.signal)
+    if (request.backgroundJob) {
+      await opts.onCustomTaskEnqueued?.({ taskId, background: true })
+    } else {
+      opts.onCustomTaskEnqueued?.({ taskId })
+    }
+    return await pollCustomTaskResult(profile, request.poll, taskId, mime, controller.signal, 'v1', request.backgroundJob)
   } finally {
     dispose()
   }

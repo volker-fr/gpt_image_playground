@@ -166,6 +166,8 @@
     "apiKeyLabel": "API Key",
     "apiKeyUrlParamHint": "Import using this URL parameter: <code>?apiKey=</code>",
     "apiUrlLabel": "API URL",
+    "backgroundJobs": "Background jobs",
+    "backgroundJobsDescription": "Use the provider’s job API. Reopen Playground to retrieve saved jobs.",
     "base64DescriptionDesktop": "Adds <code>response_format: b64_json</code> to the request so the API returns Base64 image data instead of a URL. Provider and gateway support varies.",
     "base64DescriptionWeb": "Adds <code>response_format: b64_json</code> to the request so the API returns Base64 image data instead of a URL. On the web, this is enabled by default for official xAI and ByteDance API URLs due to CORS; after a manual change, the setting no longer follows the URL. Provider and gateway support varies.",
     "codexCliDescription": "Uses the parameters supported by Codex CLI for endpoints proxied through it. Import using this URL parameter: <code>codexCli=true</code>.",
@@ -383,6 +385,7 @@
     "webSearchStopped": "Web search stopped"
   },
   "asyncRecovery": {
+    "backgroundJobSaved": "Job saved. You can close this tab and reopen Playground to retrieve the image",
     "customAsynchronousTask": "Custom asynchronous task",
     "falAiTask": "fal.ai task",
     "imagesGeneratedCouldNotBeDownloaded": "Images generated, {{remoteOutputsCount}} could not be downloaded",

@@ -6,6 +6,7 @@ import { getFalErrorMessage } from '../providers/fal'
 import { resolveCustomProviderModel } from '../domain/image'
 import { createTaskDonePatch, createTaskErrorPatch, getRecoverableTaskJob, getTaskAsyncJob } from '../lib/taskState'
 import { useStore, isAgentTask } from '../store/state'
+import { putTask } from '../store/persistence'
 import { t } from '../lib/i18n'
 import {
   getTaskApiProfile, updateTaskInStore, isNetworkRecoverableError, deleteUnreferencedImageIds, getRawErrorPayload,
@@ -32,9 +33,21 @@ export function getTaskQueueCallbacks(taskId: string, controller: AbortControlle
       })
     },
     onCustomTaskEnqueued(request) {
-      if (isCurrent()) updateTaskInStore(taskId, {
-        asyncJob: { kind: 'custom', jobId: request.taskId, recoverable: false },
-      })
+      if (!isCurrent()) return
+      const asyncJob = { kind: 'custom' as const, jobId: request.taskId, recoverable: false, ...(request.background && { background: request.background }) }
+      if (!request.background) {
+        updateTaskInStore(taskId, { asyncJob })
+        return
+      }
+      const task = useStore.getState().tasks.find((item) => item.id === taskId)
+      if (task?.status !== 'running') return
+      return putTask({ ...task, asyncJob }).then(() => {
+        if (!isCurrent()) return
+        updateTaskInStore(taskId, { asyncJob })
+        if (!isAgentTask(task) && !isTaskHiddenByPrivacyMode(task)) {
+          useStore.getState().showToast(t('asyncRecovery.backgroundJobSaved'), 'success')
+        }
+      }, (err) => console.warn('保存后台任务失败', err))
     },
   }
 }
@@ -140,7 +153,9 @@ async function recoverAsyncTask(taskId: string) {
   const profile = original && original.provider === task.apiProvider
     ? { ...original, model: job.kind === 'fal' ? original.model : task.apiModel || original.model } : null
   const adapter = profile && findProviderAdapter(settings, profile.provider)
-  if (!profile || !adapter?.pollAsyncJob || (adapter.customProvider && !resolveCustomProviderModel(adapter.customProvider, profile.model).poll)) {
+  const custom = adapter?.customProvider
+  const customPoll = profile && custom && (job.background ? custom.backgroundJobs?.poll : resolveCustomProviderModel(custom, profile.model).poll)
+  if (!profile || !adapter?.pollAsyncJob || (custom && !customPoll)) {
     scheduleTaskRecovery(taskId)
     return
   }

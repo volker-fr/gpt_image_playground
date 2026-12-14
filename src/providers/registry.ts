@@ -1,4 +1,4 @@
-import type { ApiProfile, ApiProvider, AppSettings, BuiltInApiProvider, CustomProviderDefinition, TaskParams } from '../types'
+import type { ApiProfile, ApiProvider, AppSettings, BuiltInApiProvider, CustomProviderDefinition, TaskAsyncJob, TaskParams } from '../types'
 import { shouldUseApiProxy } from '../lib/devProxy'
 import { localizeApiProviderLabel, t } from '../lib/i18n'
 import { supportsNativeTransparentBackground } from '../domain/image/modelCatalog'
@@ -31,7 +31,7 @@ const IMAGE_FEATURES = {
 const generateCompatible: ProviderAdapter['generate'] = (opts, profile, prepared) =>
   callModelCompatImageApi(opts, profile, prepared.output, pollCustomTaskResult, builtinAdapters.get(profile.provider)!.defaults.apiVersion)
 const pollCompatible: ProviderAdapter['pollAsyncJob'] = (profile, job, params, signal) =>
-  getCustomQueuedImageResult(profile, OPENAI_IMAGE_TASK_PROVIDER, job.jobId, params, signal, builtinAdapters.get(profile.provider)!.defaults.apiVersion)
+  getCustomQueuedImageResult(profile, OPENAI_IMAGE_TASK_PROVIDER, job, params, signal, builtinAdapters.get(profile.provider)!.defaults.apiVersion)
 
 const fetchCompatible: ProviderAdapter['fetchModels'] = (profile, opts) =>
   fetchOpenAICompatModels(profile, opts.useProxy, opts.signal, opts.mapping)
@@ -40,6 +40,7 @@ function customAdapter(provider: CustomProviderDefinition): ProviderAdapter {
   const mappings = [provider, ...(provider.modelOverrides ?? [])]
   const canPoll = mappings.some((item) => item.poll)
   const usesQueue = canPoll || mappings.some((item) => item.submit.taskIdPath || item.editSubmit?.taskIdPath)
+  const canRecover = canPoll || Boolean(provider.backgroundJobs)
   return {
     id: provider.id,
     label: provider.name,
@@ -48,7 +49,7 @@ function customAdapter(provider: CustomProviderDefinition): ProviderAdapter {
     defaults: COMPATIBLE_DEFAULTS,
     features: {
       ...IMAGE_FEATURES, ...CUSTOM_PROFILE_OPTIONS, apiProxy: !usesQueue, openAICompatible: true,
-      modelList: Boolean(provider.modelList), asyncRecovery: canPoll,
+      modelList: Boolean(provider.modelList), asyncRecovery: canRecover,
       nativeTransparent: (model) => supportsNativeTransparentBackground({ provider: provider.id, model, apiMode: 'images' }, provider),
     },
     fetchModels: provider.modelList ? (profile, opts) => fetchOpenAICompatModels(profile, opts.useProxy, opts.signal, provider.modelList) : undefined,
@@ -58,7 +59,7 @@ function customAdapter(provider: CustomProviderDefinition): ProviderAdapter {
       const callSingle = (options: CallApiOptions) => callCustomHttpImageApi(options, profile, request, output)
       return output.concurrent ? callConcurrentImageRequests(opts, callSingle) : callSingle(opts)
     },
-    pollAsyncJob: canPoll ? (profile, job, params, signal) => getCustomQueuedImageResult(profile, provider, job.jobId, params, signal) : undefined,
+    pollAsyncJob: canRecover ? (profile, job, params, signal) => getCustomQueuedImageResult(profile, provider, job, params, signal) : undefined,
   }
 }
 
@@ -160,7 +161,7 @@ export async function fetchProviderModels(profile: ApiProfile, signal: AbortSign
   return adapter.fetchModels(profile, { useProxy, signal })
 }
 
-export async function pollProviderAsyncJob(settings: Pick<AppSettings, 'customProviders'>, profile: ApiProfile, job: { jobId: string; endpoint?: string }, params: TaskParams, signal?: AbortSignal): Promise<CallApiResult> {
+export async function pollProviderAsyncJob(settings: Pick<AppSettings, 'customProviders'>, profile: ApiProfile, job: Pick<TaskAsyncJob, 'jobId' | 'endpoint' | 'background'>, params: TaskParams, signal?: AbortSignal): Promise<CallApiResult> {
   const adapter = getProviderAdapter(settings, profile.provider)
   if (!adapter.pollAsyncJob) throw new Error(t('runtimeErrors.providerDoesNotSupportAsyncRecovery', { provider: localizeApiProviderLabel(profile.provider, adapter.label) }))
   return adapter.pollAsyncJob(profile, job, params, signal)

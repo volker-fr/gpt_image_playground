@@ -29,6 +29,9 @@ export function enforcePresetConfigPolicy(
       ...(restorePreset ? preset : profile),
       apiKey: profile.apiKey,
       selectedModel: profile.selectedModel,
+      backgroundJobs: restorePreset
+        ? preset.backgroundJobs !== undefined && profile.provider === preset.provider ? profile.backgroundJobs ?? preset.backgroundJobs : preset.backgroundJobs
+        : profile.backgroundJobs,
       isDefault: profile.id === defaultPresetProfileId ? true : undefined,
     }
   })
