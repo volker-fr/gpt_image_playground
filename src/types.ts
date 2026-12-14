@@ -103,6 +103,7 @@ export interface CustomProviderModelMapping {
 export interface CustomProviderDefinition extends CustomProviderModelMapping {
   id: string
   name: string
+  backgroundJobs?: { submit: CustomProviderSubmitMapping; poll: CustomProviderPollMapping }
   modelList?: {
     path: string
     listPath?: string
@@ -137,6 +138,7 @@ export interface ApiProfile {
   reasoningEffort?: ReasoningEffort
   codexCli: boolean
   apiProxy: boolean
+  backgroundJobs?: boolean
   responseFormatB64Json?: boolean
   streamImages?: boolean
   streamPartialImages?: number
@@ -144,7 +146,7 @@ export interface ApiProfile {
   /** 生成 SVG 时负责编写 SVG 的文本模型，留空使用默认值 */
   svgModel?: string
   svgReasoningEffort?: ReasoningEffort
-  providerDrafts?: Partial<Record<ApiProvider, Partial<Pick<ApiProfile, 'baseUrl' | 'model' | 'imageGenerationModel' | 'apiMode' | 'reasoningEffort' | 'codexCli' | 'apiProxy' | 'responseFormatB64Json' | 'streamImages' | 'streamPartialImages' | 'transparentBackgroundMethod'>>>>
+  providerDrafts?: Partial<Record<ApiProvider, Partial<Pick<ApiProfile, 'baseUrl' | 'model' | 'imageGenerationModel' | 'apiMode' | 'reasoningEffort' | 'codexCli' | 'apiProxy' | 'backgroundJobs' | 'responseFormatB64Json' | 'streamImages' | 'streamPartialImages' | 'transparentBackgroundMethod'>>>>
 }
 
 export interface PresetAgentConfig {
@@ -391,6 +393,7 @@ export interface TaskAsyncJob {
   kind: 'fal' | 'custom'
   jobId: string
   endpoint?: string
+  background?: true
   recoverable: boolean
 }
 

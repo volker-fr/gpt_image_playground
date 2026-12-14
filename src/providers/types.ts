@@ -1,4 +1,4 @@
-import type { ApiMode, ApiProfile, CustomProviderDefinition, TaskParams } from '../types'
+import type { ApiMode, ApiProfile, CustomProviderDefinition, TaskAsyncJob, TaskParams } from '../types'
 import type { prepareImageRequest } from '../domain/image'
 import type { CallApiOptions, CallApiResult } from './imagePipeline'
 
@@ -47,7 +47,7 @@ export interface ProviderAdapter {
   ) => Promise<CallApiResult>
   pollAsyncJob?: (
     profile: ApiProfile,
-    job: { jobId: string; endpoint?: string },
+    job: Pick<TaskAsyncJob, 'jobId' | 'endpoint' | 'background'>,
     params: TaskParams,
     signal?: AbortSignal,
   ) => Promise<CallApiResult>

@@ -162,6 +162,8 @@
     "apiKeyLabel": "API Key",
     "apiKeyUrlParamHint": "支持通过链接参数导入：<code>?apiKey=</code>",
     "apiUrlLabel": "API URL",
+    "backgroundJobs": "后台任务",
+    "backgroundJobsDescription": "使用供应商的任务接口，重新打开应用时会继续获取已保存任务的结果。",
     "base64DescriptionDesktop": "开启后在请求体中追加 <code>response_format: b64_json</code>，让接口直接返回 Base64 图片数据而非链接。不同服务商或中转站的支持情况不一。",
     "base64DescriptionWeb": "开启后在请求体中追加 <code>response_format: b64_json</code>，让接口直接返回 Base64 图片数据而非链接。由于跨域限制，网页版使用 xAI、字节跳动官方 API URL 时默认开启，手动设置后不随地址变化。不同服务商或中转站的支持情况不一。",
     "codexCliDescription": "开启后按 Codex CLI 支持的参数发送请求，兼容通过 Codex CLI 转换的接口。支持通过链接参数导入：<code>codexCli=true</code>。",
@@ -379,6 +381,7 @@
     "webSearchStopped": "已停止搜索网页"
   },
   "asyncRecovery": {
+    "backgroundJobSaved": "任务已保存，可关闭页面，重新打开应用后获取图片",
     "customAsynchronousTask": "自定义异步任务",
     "falAiTask": "fal.ai 任务",
     "imagesGeneratedCouldNotBeDownloaded": "图片已生成，其中 {{remoteOutputsCount}} 张未下载",

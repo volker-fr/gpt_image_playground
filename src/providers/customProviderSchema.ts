@@ -332,6 +332,11 @@ export function normalizeCustomProviderDefinition(input: unknown, usedIds = new 
 
   const modelList = isRecord(record.modelList) ? record.modelList : undefined
   const path = normalizeProviderPath(modelList?.path, '')
+  const background = isRecord(record.backgroundJobs) ? record.backgroundJobs : undefined
+  const backgroundSubmit = isRecord(background?.submit) && typeof background.submit.path === 'string' && background.submit.path.trim()
+    ? normalizeSubmitMapping(background.submit, { path: '', body: {} }) : undefined
+  const backgroundPoll = isRecord(background?.poll) && typeof background.poll.path === 'string' && background.poll.path.trim()
+    ? normalizePollMapping(background.poll) : undefined
   return {
     id,
     name: rawName,
@@ -344,6 +349,7 @@ export function normalizeCustomProviderDefinition(input: unknown, usedIds = new 
       idPath: typeof modelList?.idPath === 'string' ? modelList.idPath.trim() : undefined,
     } : undefined,
     ...normalizeCustomProviderMapping(record),
+    backgroundJobs: backgroundSubmit?.taskIdPath && backgroundPoll ? { submit: backgroundSubmit, poll: backgroundPoll } : undefined,
     modelOverrides: Array.isArray(record.modelOverrides) ? record.modelOverrides.flatMap((item) => {
       if (!isRecord(item) || !isRecord(item.submit)) return []
       const models = normalizeStringArray(item.models, [])

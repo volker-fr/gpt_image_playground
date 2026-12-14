@@ -128,6 +128,7 @@ const PRESET_PROFILE_DEPLOYMENT_KEYS = [
   'reasoningEffort',
   'codexCli',
   'apiProxy',
+  'backgroundJobs',
   'responseFormatB64Json',
   'streamImages',
   'streamPartialImages',
@@ -249,7 +250,11 @@ export function mergePresetImportedSettings(
       }
       return { ...matched, isDefault: importedProfile.isDefault }
     }
-    if (options.lockPresetParams) return { ...importedProfile, apiKey: matched.apiKey }
+    if (options.lockPresetParams) return {
+      ...importedProfile,
+      apiKey: matched.apiKey,
+      backgroundJobs: importedProfile.backgroundJobs === undefined ? undefined : matched.backgroundJobs ?? importedProfile.backgroundJobs,
+    }
     if (!previous) return {
       ...matched,
       ...(fields.has('baseUrl') ? { baseUrl: importedProfile.baseUrl } : {}),

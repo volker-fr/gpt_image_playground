@@ -254,7 +254,7 @@ it('恢复任务时采用模型匹配的轮询映射和输出格式', async () =
   const fetch = vi.spyOn(platform, 'apiFetch').mockResolvedValueOnce(Response.json(completed))
   const result = await getCustomQueuedImageResult(profile, {
     ...provider, modelOverrides: [{ models: ['example/*'], submit: provider.submit, poll }],
-  }, 'saved', { ...DEFAULT_PARAMS, output_format: 'webp' })
+  }, { jobId: 'saved' }, { ...DEFAULT_PARAMS, output_format: 'webp' })
   expect(fetch.mock.calls[0][0]).toBe('https://api.example.test/v1/jobs/saved')
   expect(result.images).toEqual(['data:image/webp;base64,YQ=='])
 })

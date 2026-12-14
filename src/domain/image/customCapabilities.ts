@@ -18,6 +18,7 @@ export interface CustomRequestCapabilities {
   model: CustomProviderDefinition
   submit: CustomProviderSubmitMapping
   poll: CustomProviderDefinition['poll']
+  backgroundJob?: true
   imageSize: CustomProviderDefinition['imageSize']
   maps: (param: string) => boolean
   aspectRatio: boolean
@@ -85,7 +86,8 @@ export function getCustomRequestCapabilities(
 ): CustomRequestCapabilities | undefined {
   if (!provider) return undefined
   const model = resolveCustomProviderModel(provider, profile.model)
-  const mapping = edit ? model.editSubmit ?? model.submit : model.submit
+  const background = profile.backgroundJobs ? model.backgroundJobs : undefined
+  const mapping = background?.submit ?? (edit ? model.editSubmit ?? model.submit : model.submit)
   // sub2api 的 Grok 编辑接口只有 JSON 请求能保留 quality。
   const grok = provider.id === 'sb2api-async' && family === 'grok'
   const submit: CustomProviderSubmitMapping = grok
@@ -102,11 +104,12 @@ export function getCustomRequestCapabilities(
     urlSlots.add(inputLimit)
   }
   const sizeUsesRatio = model.imageSize?.mode === 'aspect-ratio' || (!model.imageSize && family !== null)
-  const pixelSize = maps('$params.size') || maps('$size.pixels')
+  const pixelSize = maps('$params.size') || maps('$size.pixels') || (maps('$size.width') && maps('$size.height'))
   const seedreamSize = !model.imageSize && family === 'seedream' && pixelSize
   return {
     submit,
-    poll: model.poll,
+    poll: background?.poll ?? model.poll,
+    backgroundJob: background ? true : undefined,
     maps,
     aspectRatio: maps('$params.aspect_ratio') || (sizeUsesRatio && maps('$params.size')) || seedreamSize,
     resolution: maps('$params.resolution') || maps('$resolution.upper') || maps('$resolution.lower') || seedreamSize,

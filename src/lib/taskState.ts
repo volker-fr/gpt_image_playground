@@ -64,7 +64,7 @@ export function getTaskAsyncJob(task: TaskRecord): TaskAsyncJob | null {
     if (job.kind !== (isFal ? 'fal' : 'custom') || typeof job.jobId !== 'string' || !job.jobId.trim()) return null
     const endpoint = typeof job.endpoint === 'string' && job.endpoint.trim() ? job.endpoint : undefined
     if (job.endpoint === endpoint) return job
-    return { kind: job.kind, jobId: job.jobId, ...(endpoint && { endpoint }), recoverable: Boolean(job.recoverable && (!isFal || endpoint)) }
+    return { ...job, endpoint, recoverable: Boolean(job.recoverable && (!isFal || endpoint)) }
   }
   if (isFal) {
     if (typeof task.falRequestId !== 'string' || !task.falRequestId.trim()) return null
