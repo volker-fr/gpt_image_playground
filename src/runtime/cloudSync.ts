@@ -108,8 +108,7 @@ async function runCloudSyncOperation<T>(opts: {
   storageOverride?: SyncStorage
   silent?: boolean
   progressTitle?: string
-  activeTaskMessage: string
-  activeTaskToastType?: 'error' | 'info'
+  activeTaskMessage?: string
   emptyResult: T
   validateExtra?: (config: SyncConfig) => string | null
   run: (ctx: CloudSyncOperationContext) => Promise<T>
@@ -124,8 +123,8 @@ async function runCloudSyncOperation<T>(opts: {
     if (!opts.silent) state.showToast(translateSettingsMessage(configError), 'error')
     return opts.emptyResult
   }
-  if (hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress, state.galleryQueue)) {
-    state.showToast(translateSettingsMessage(opts.activeTaskMessage), opts.activeTaskToastType ?? 'error')
+  if (opts.activeTaskMessage && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress, state.galleryQueue)) {
+    state.showToast(translateSettingsMessage(opts.activeTaskMessage), 'error')
     return opts.emptyResult
   }
 
@@ -190,10 +189,6 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
     configOverride: options.configOverride,
     storageOverride: options.storageOverride,
     silent: reason !== 'manual',
-    activeTaskMessage: reason === 'manual'
-      ? '有任务正在进行，完成或停止后再同步'
-      : '有任务正在进行，已跳过启动自动同步',
-    activeTaskToastType: reason === 'manual' ? 'error' : 'info',
     emptyResult,
     validateExtra: (cfg) => (hasSyncContentSelected(cfg, presetConfigOnly) ? null : '请至少选择一项同步内容'),
     run: async ({ config, storage, concurrency, scopeKey, signal }) => {
@@ -330,15 +325,15 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
           })
           : null
 
-        let nextBaseline = {
-          ...localSync.baseline,
-          ...(taskResult?.baselinePatch ?? {}),
-          ...(settingsResult?.baselinePatch ?? {}),
+        const shouldDeferSettings = () => {
+          const state = useStore.getState()
+          return Boolean(settingsResult?.mergedSettings)
+            && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress, state.galleryQueue)
         }
-        let nextAppliedTaskFiles = taskPull?.appliedFiles ?? localSync.appliedTaskFiles
-        let nextCoveredTaskDeltas = taskPull?.coveredDeltas ?? localSync.coveredTaskDeltas
-        let nextAppliedSettingsFiles = settingsPull?.appliedFiles ?? localSync.appliedSettingsFiles
-        let nextCoveredSettingsDeltas = settingsPull?.coveredDeltas ?? localSync.coveredSettingsDeltas
+        let settingsDeferred = shouldDeferSettings()
+        const taskFilesConsumed = taskResult?.remoteChangesDeferred ? null : taskPull
+        let nextAppliedTaskFiles = taskFilesConsumed?.appliedFiles ?? localSync.appliedTaskFiles
+        let nextCoveredTaskDeltas = taskFilesConsumed?.coveredDeltas ?? localSync.coveredTaskDeltas
 
         // 4. 吸收远端时钟并发布本次增量（出错或取消时回滚本次刚上传的增量）
         advanceHlc(taskPull?.latestHlc ?? null)
@@ -355,13 +350,13 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
               pushedTaskDeltaPath = `tasks/deltas/${outboundTaskDelta.hlc}.json.gz`
               await storage.put(pushedTaskDeltaPath, gzipJson(outboundTaskDelta), 'application/gzip', signal)
             }
-            if (outboundSettingsDelta) {
+            settingsDeferred ||= shouldDeferSettings()
+            if (outboundSettingsDelta && !settingsDeferred) {
               pushedSettingsDeltaPath = `settings/deltas/${outboundSettingsDelta.hlc}.json.gz`
               await storage.put(pushedSettingsDeltaPath, gzipJson(outboundSettingsDelta), 'application/gzip', signal)
             }
             throwIfAborted(signal)
             if (pushedTaskDeltaPath) nextAppliedTaskFiles = Array.from(new Set([...nextAppliedTaskFiles, pushedTaskDeltaPath]))
-            if (pushedSettingsDeltaPath) nextAppliedSettingsFiles = Array.from(new Set([...nextAppliedSettingsFiles, pushedSettingsDeltaPath]))
           } catch (publishErr) {
             if (pushedTaskDeltaPath) await storage.delete(pushedTaskDeltaPath).catch(() => undefined)
             if (pushedSettingsDeltaPath) await storage.delete(pushedSettingsDeltaPath).catch(() => undefined)
@@ -374,18 +369,33 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
         throwIfAborted(signal)
         updateDataProgress('应用到本地数据')
 
-        if (taskResult) {
-          await applySyncedTaskDomain(taskResult.applyPayload)
+        const downloadedTasks = taskResult ? await applySyncedTaskDomain(taskResult.applyPayload) : 0
+        settingsDeferred ||= shouldDeferSettings()
+        const settingsApplied = settingsDeferred ? null : settingsPull
+        let nextAppliedSettingsFiles = settingsApplied?.appliedFiles ?? localSync.appliedSettingsFiles
+        let nextCoveredSettingsDeltas = settingsApplied?.coveredDeltas ?? localSync.coveredSettingsDeltas
+        let nextBaseline = {
+          ...localSync.baseline,
+          ...(taskResult?.baselinePatch ?? {}),
+          ...(!settingsDeferred ? settingsResult?.baselinePatch : undefined),
         }
-        if (settingsResult?.mergedSettings) {
+        if (settingsDeferred) {
+          if (pushedSettingsDeltaPath) await storage.delete(pushedSettingsDeltaPath).catch(() => undefined)
+          if (!syncTasks) {
+            useStore.getState().showToast(t('settingsMessages.configurationUpdatesDeferred'), 'info')
+            return emptyResult
+          }
+        } else if (pushedSettingsDeltaPath) {
+          nextAppliedSettingsFiles = Array.from(new Set([...nextAppliedSettingsFiles, pushedSettingsDeltaPath]))
+        }
+        if (!settingsDeferred && settingsResult?.mergedSettings) {
           nextBaseline = applySyncedSettingsAndCalibrateBaseline(settingsResult.mergedSettings, nextBaseline)
         }
 
         const uploadedTasks = taskResult?.uploadedTasks ?? 0
-        const downloadedTasks = taskResult?.downloadedTasks ?? 0
         const uploadedImages = taskResult?.uploadedImages ?? 0
         const downloadedImages = taskResult?.downloadedImages ?? 0
-        const settingsUpdated = settingsResult?.settingsUpdated ?? false
+        const settingsUpdated = !settingsDeferred && Boolean(settingsResult?.settingsUpdated)
 
         const summaryParts: string[] = []
         if (uploadedTasks) summaryParts.push(`上传 ${uploadedTasks} 个任务`)
@@ -393,7 +403,8 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
         if (uploadedImages) summaryParts.push(`上传 ${uploadedImages} 张图片`)
         if (downloadedImages) summaryParts.push(`下载 ${downloadedImages} 张图片`)
         if (settingsUpdated) summaryParts.push('已更新配置')
-        const hasAnySyncedChange = Boolean(outboundTaskDelta || outboundSettingsDelta || taskResult?.hasEntityChanges || settingsUpdated)
+        if (settingsDeferred) summaryParts.push('任务进行期间暂缓更新配置')
+        const hasAnySyncedChange = Boolean(outboundTaskDelta || (!settingsDeferred && outboundSettingsDelta) || taskResult?.hasEntityChanges || settingsUpdated)
         const isUpToDate = !summaryParts.length && !hasAnySyncedChange
         const summary = summaryParts.length ? summaryParts.join('，') : (isUpToDate ? '已是最新' : '已同步变更')
 
@@ -401,8 +412,8 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
           tasks: syncTasks ? {} : localSync.pendingDeletes.tasks,
           favoriteCollections: syncTasks ? {} : localSync.pendingDeletes.favoriteCollections,
           agentConversations: syncTasks ? {} : localSync.pendingDeletes.agentConversations,
-          profiles: syncSettings ? {} : localSync.pendingDeletes.profiles,
-          customProviders: syncSettings ? {} : localSync.pendingDeletes.customProviders,
+          profiles: settingsApplied ? {} : localSync.pendingDeletes.profiles,
+          customProviders: settingsApplied ? {} : localSync.pendingDeletes.customProviders,
         }
         nextBaseline = pruneSyncBaseline(nextBaseline)
 
@@ -431,8 +442,8 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
 
         // 6. 后置维护（可取消，不影响已完成的同步）：清理本次删除释放的云端原图 + 定期压实快照
         const cloudBlobsToDelete = taskResult?.cloudBlobsToDelete ?? []
-        const taskDeltasCount = taskPull ? taskPull.activeDeltaPaths.length + (pushedTaskDeltaPath ? 1 : 0) : 0
-        const settingsDeltasCount = settingsPull ? settingsPull.activeDeltaPaths.length + (pushedSettingsDeltaPath ? 1 : 0) : 0
+        const taskDeltasCount = taskFilesConsumed ? taskFilesConsumed.activeDeltaPaths.length + (pushedTaskDeltaPath ? 1 : 0) : 0
+        const settingsDeltasCount = settingsApplied ? settingsApplied.activeDeltaPaths.length + (pushedSettingsDeltaPath ? 1 : 0) : 0
         const needsTaskCompaction = taskDeltasCount >= COMPACTION_DELTA_THRESHOLD
         const needsSettingsCompaction = settingsDeltasCount >= COMPACTION_DELTA_THRESHOLD
 

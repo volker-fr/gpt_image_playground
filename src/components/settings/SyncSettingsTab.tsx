@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import type { S3SyncConfig, SyncConfig, SyncProtocol, WebDavSyncConfig } from '../../types'
-import { hasActiveDataOperations } from '../../lib/dataOperations'
 import { useSettingsDataTransfer } from '../../lib/dataProgress'
 import { isTauri } from '../../lib/platform'
 import { isPresetConfigOnlyEnabled } from '../../lib/presetConfig'
@@ -132,7 +131,6 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings, onClos
   const setSyncConfig = useStore((s) => s.setSyncConfig)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
-  const hasRunningOperations = useStore((s) => hasActiveDataOperations(s.tasks, s.agentConversations, s.batchProgress, s.galleryQueue))
   const dataTransferMode = useSettingsDataTransfer((s) => s.mode)
   const syncStatus = useSyncStatus()
   const presetConfigOnly = isPresetConfigOnlyEnabled()
@@ -191,10 +189,6 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings, onClos
 
   const handleSyncNow = async () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    if (hasRunningOperations) {
-      showToast(t('syncSettingsTab.finishOrStopRunningTasksBeforeSyncing'), 'error')
-      return
-    }
     onBeforeSync?.()
     setTestError('')
     const result = await syncCloudData({ reason: 'manual', configOverride: useStore.getState().syncConfig })

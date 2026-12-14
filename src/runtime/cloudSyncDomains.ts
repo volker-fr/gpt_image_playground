@@ -8,6 +8,7 @@ import type {
 } from '../types'
 import { isEmptyAgentConversation, normalizeAgentConversations } from '../lib/agentConversationState'
 import { getPersistableAgentConversations } from '../lib/agentResponseState'
+import { hasActiveDataOperations } from '../lib/dataOperations'
 import { updateDataProgress } from '../lib/dataProgress'
 import { getAllAgentConversations, getAllImageIds, getAllTasks, putImage } from '../lib/db'
 import { getExistingImageIds, payloadToDataUrl } from '../lib/dbTauri'
@@ -43,6 +44,7 @@ import {
 } from '../lib/syncModel'
 import type { LocalSyncState, MissingLocalSyncImage, SyncDeleteEntityType } from '../lib/syncStateStorage'
 import type { SyncStorage } from '../lib/syncStorage'
+import { isTaskActive } from '../lib/taskState'
 import { isHttpUrl } from '../providers/imagePipeline'
 import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, isDefaultOpenAIProfile } from '../providers/profileConfig'
 import { deleteUnreferencedImageIds } from '../store/helpers'
@@ -98,6 +100,8 @@ export interface TaskDomainApplyPayload {
   remoteUpdatedConversationIds: Set<string>
   imageSourceUrlsPatch: Record<string, string>
   importedImageIds: string[]
+  getKeptTaskIds: (current: TaskRecord[]) => Set<string>
+  getKeptConversationIds: (current: AgentConversation[]) => Set<string>
 }
 
 export interface TaskDomainReconcileResult {
@@ -105,10 +109,10 @@ export interface TaskDomainReconcileResult {
   applyPayload: TaskDomainApplyPayload
   outboundDelta: SyncDeltaFile | null
   uploadedTasks: number
-  downloadedTasks: number
   uploadedImages: number
   downloadedImages: number
   hasEntityChanges: boolean
+  remoteChangesDeferred: boolean
   activeRemoteImages: Record<string, SyncImageMeta>
   cloudBlobsToDelete: string[]
 }
@@ -162,6 +166,44 @@ function applyProfileOrder(profiles: ApiProfile[], order: string[] | undefined):
   })
 }
 
+function trackLocalSyncRecords<T extends { id: string }>(live: T[], isActive: (record: T) => boolean) {
+  const initial = new Map(live.map((record) => [record.id, record]))
+  const activeIds = new Set(live.filter(isActive).map((record) => record.id))
+  return {
+    excludeActive: (stored: T[]) => {
+      for (const record of stored) if (isActive(record)) activeIds.add(record.id)
+      return stored.filter((record) => !activeIds.has(record.id))
+    },
+    deferRemote: (
+      remote: Record<string, SyncEntityRecord<T>>,
+      persistable: (record: T) => T | undefined,
+      hashValue: (record: T) => string = hashEntity,
+    ) => {
+      const changes = { ...remote }
+      const baseline: Record<string, BaselineEntry> = {}
+      let deferred = false
+      for (const id of activeIds) {
+        if (!Object.prototype.hasOwnProperty.call(changes, id)) continue
+        delete changes[id]
+        deferred = true
+        const record = initial.get(id)
+        const snapshot = record && persistable(record)
+        // 未同步的快照只用于判断本地记录是否变化，不能压过云端时间戳。
+        if (snapshot) baseline[id] = { hlc: '', hash: hashValue(snapshot) }
+      }
+      return { changes, baseline, deferred }
+    },
+    // 保留在读取同步快照期间继续变化的本机状态。
+    getKeptIds: (current: T[]) => {
+      const kept = new Set(activeIds)
+      const currentIds = new Set(current.map((record) => record.id))
+      for (const record of current) if (initial.get(record.id) !== record) kept.add(record.id)
+      for (const id of initial.keys()) if (!currentIds.has(id)) kept.add(id)
+      return kept
+    },
+  }
+}
+
 export async function reconcileTaskDomainAndImages({
   storage,
   taskPull,
@@ -191,11 +233,27 @@ export async function reconcileTaskDomainAndImages({
   imageSourceUrls: Record<string, string>
   onLocalImagesVerified: () => void
 }): Promise<TaskDomainReconcileResult> {
-  const storedTasks = (await getAllTasks())
-    .filter((task) => task.status !== 'running')
-    .map(getPersistableTask)
+  const current = useStore.getState()
+  const activeTasks = current.tasks.filter(isTaskActive)
+  const activeTaskConversationIds = new Set(activeTasks.map((task) => task.agentConversationId))
+  const activeRoundIds = new Set(activeTasks.map((task) => task.agentRoundId).filter(Boolean))
+  for (const conversation of current.agentConversations) {
+    for (const round of conversation.rounds) if (round.status === 'running') activeRoundIds.add(round.id)
+  }
+  const activeRoundTaskIds = new Set(current.agentConversations.flatMap((conv) => conv.rounds
+    .filter((round) => activeRoundIds.has(round.id)).flatMap((round) => round.outputTaskIds)))
+  const tasks = trackLocalSyncRecords(current.tasks, (task) =>
+    isTaskActive(task) || activeRoundIds.has(task.agentRoundId) || activeRoundTaskIds.has(task.id),
+  )
+  const conversations = trackLocalSyncRecords(current.agentConversations, (conversation) =>
+    activeTaskConversationIds.has(conversation.id)
+    || (Array.isArray(conversation.rounds) && conversation.rounds.some((round) => round?.status === 'running')),
+  )
+  const storedTasks = tasks.excludeActive(await getAllTasks()).map(getPersistableTask)
+  const rawConversations = (await getAllAgentConversations()).filter((conversation) => typeof conversation?.id === 'string')
   const storedConversations = getPersistableAgentConversations(
-    normalizeAgentConversations(await getAllAgentConversations()).filter((conv) => !isEmptyAgentConversation(conv)),
+    normalizeAgentConversations(conversations.excludeActive(rawConversations))
+      .filter((conv) => !isEmptyAgentConversation(conv)),
   )
   const localTaskMap = Object.fromEntries(storedTasks.map((t) => [t.id, t]))
   const preDownloadTasksById = new Map(storedTasks.map((t) => [t.id, t]))
@@ -203,7 +261,15 @@ export async function reconcileTaskDomainAndImages({
   const localConvMap = Object.fromEntries(storedConversations.map((c) => [c.id, c]))
   const preDownloadConversationsById = new Map(storedConversations.map((c) => [c.id, c]))
 
-  const taskRes = reconcileEntityMap('tasks', localTaskMap, taskPull.changes.tasks, localSync, bumpHlc)
+  const remoteTasks = tasks.deferRemote(taskPull.changes.tasks, getPersistableTask)
+  const remoteConversations = conversations.deferRemote(
+    taskPull.changes.agentConversations,
+    (conversation) => getPersistableAgentConversations(normalizeAgentConversations([conversation]))[0],
+    hashConversationContent,
+  )
+  const remoteChangesDeferred = remoteTasks.deferred || remoteConversations.deferred
+
+  const taskRes = reconcileEntityMap('tasks', localTaskMap, remoteTasks.changes, localSync, bumpHlc)
   const favRes = reconcileEntityMap('favoriteCollections', localFavMap, taskPull.changes.favoriteCollections, localSync, bumpHlc)
   const localFavMetaDiff = diffSingleton(
     { defaultFavoriteCollectionId },
@@ -216,9 +282,8 @@ export async function reconcileTaskDomainAndImages({
     localFavMetaDiff,
     taskPull.changes.favoriteMeta,
   )
-  const remoteConversations = taskPull.changes.agentConversations
   const convBaseline = upgradeConversationBaseline(storedConversations, localSync.baseline.agentConversations)
-  const convRes = reconcileEntityMap('agentConversations', localConvMap, remoteConversations, localSync, bumpHlc, hashConversationContent, convBaseline)
+  const convRes = reconcileEntityMap('agentConversations', localConvMap, remoteConversations.changes, localSync, bumpHlc, hashConversationContent, convBaseline)
 
   const sanitizedTasksMap: Record<string, TaskRecord> = {}
   for (const [id, task] of Object.entries(taskRes.items)) {
@@ -377,16 +442,25 @@ export async function reconcileTaskDomainAndImages({
     }
     : null
 
+  const latest = useStore.getState()
+  const keptTaskIds = tasks.getKeptIds(latest.tasks)
+  const keptConversationIds = conversations.getKeptIds(latest.agentConversations)
+  const liveImageIds = collectReferencedImageIds(
+    latest.tasks.filter((task) => keptTaskIds.has(task.id)),
+    latest.agentConversations.filter((conversation) => keptConversationIds.has(conversation.id)),
+  )
+  for (const id of allMergedReferencedIds) liveImageIds.add(id)
+
   // 本机本次确实发出了任务或会话删除、且未丢失已有基线记录时，顺手计算已无存活引用的云端原图以便自动清理
   let cloudBlobsToDelete: string[] = []
   const hasOutboundRecordDeletion = Object.values(taskRes.outbound).some((r) => r.deleted)
     || Object.values(convRes.outbound).some((r) => r.deleted)
-  if (hasOutboundRecordDeletion) {
+  if (hasOutboundRecordDeletion && !remoteChangesDeferred) {
     const allLiveBaselinePresent = Object.entries(taskRes.baseline).every(([id, entry]) => entry.deleted || id in sanitizedTasksMap)
       && Object.entries(convRes.baseline).every(([id, entry]) => entry.deleted || id in convRes.items)
     if (allLiveBaselinePresent) {
       const survivingBlobHashes = new Set<string>()
-      for (const id of allMergedReferencedIds) {
+      for (const id of liveImageIds) {
         const hash = remoteImagesMap[id]?.blobHash?.toLowerCase()
         if (hash) survivingBlobHashes.add(hash)
       }
@@ -402,16 +476,16 @@ export async function reconcileTaskDomainAndImages({
   }
 
   const activeRemoteImages: Record<string, SyncImageMeta> = {}
-  for (const id of allMergedReferencedIds) {
+  for (const id of liveImageIds) {
     if (remoteImagesMap[id]) activeRemoteImages[id] = remoteImagesMap[id]
   }
 
   return {
     baselinePatch: {
-      tasks: taskRes.baseline,
+      tasks: { ...remoteTasks.baseline, ...taskRes.baseline },
       favoriteCollections: favRes.baseline,
       favoriteMeta: favMetaRes.baseline,
-      agentConversations: convRes.baseline,
+      agentConversations: { ...remoteConversations.baseline, ...convRes.baseline },
     },
     applyPayload: {
       tasks: mergedTasksList,
@@ -427,20 +501,22 @@ export async function reconcileTaskDomainAndImages({
       remoteUpdatedConversationIds: convRes.remoteUpdatedIds,
       imageSourceUrlsPatch,
       importedImageIds,
+      getKeptTaskIds: tasks.getKeptIds,
+      getKeptConversationIds: conversations.getKeptIds,
     },
     outboundDelta,
     uploadedTasks: Object.values(taskRes.outbound).filter((rec) => !rec.deleted).length,
-    downloadedTasks: taskRes.remoteUpdatedIds.size,
     uploadedImages,
     downloadedImages,
     hasEntityChanges: taskRes.changed || favRes.changed || favMetaRes.changed || convRes.changed,
+    remoteChangesDeferred,
     activeRemoteImages,
     cloudBlobsToDelete,
   }
 }
 
-export async function applySyncedTaskDomain(payload: TaskDomainApplyPayload): Promise<void> {
-  await applyTaskDomainState({
+export async function applySyncedTaskDomain(payload: TaskDomainApplyPayload): Promise<number> {
+  const applied = await applyTaskDomainState({
     tasks: payload.tasks,
     tasksToPut: payload.tasksToPut,
     deletedTaskIds: payload.deletedTaskIds,
@@ -452,19 +528,34 @@ export async function applySyncedTaskDomain(payload: TaskDomainApplyPayload): Pr
     hiddenConversationIdsToAdd: payload.remoteUpdatedConversationIds,
     imageSourceUrlsPatch: payload.imageSourceUrlsPatch,
     importedImageIds: payload.importedImageIds,
+    getKeptTaskIds: payload.getKeptTaskIds,
+    getKeptConversationIds: payload.getKeptConversationIds,
   })
 
   // 仅清理本次远端删除任务/会话释放、且本地不再被引用的图片
-  if (payload.deletedTaskIds.length || payload.deletedConversationIds.length) {
-    const releasedTasks = payload.deletedTaskIds
+  if (applied.deletedTaskIds.length || applied.deletedConversationIds.length) {
+    const releasedTasks = applied.deletedTaskIds
       .map((id) => payload.preDownloadTasksById.get(id))
       .filter((t): t is TaskRecord => Boolean(t))
-    const releasedConvs = payload.deletedConversationIds
+    const releasedConvs = applied.deletedConversationIds
       .map((id) => payload.preDownloadConversationsById.get(id))
       .filter((c): c is AgentConversation => Boolean(c))
     const releasedImageIds = Array.from(collectReferencedImageIds(releasedTasks, releasedConvs))
-    if (releasedImageIds.length) await deleteUnreferencedImageIds(releasedImageIds)
+    if (releasedImageIds.length) {
+      const state = useStore.getState()
+      if (hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress)) {
+        // 生成结果完成写入后，任务才会引用结果图片。
+        const unsubscribe = useStore.subscribe((latest) => {
+          if (hasActiveDataOperations(latest.tasks, latest.agentConversations, latest.batchProgress)) return
+          unsubscribe()
+          void deleteUnreferencedImageIds(releasedImageIds).catch((err) => console.warn('同步后清理本地未引用图片失败', err))
+        })
+      } else {
+        await deleteUnreferencedImageIds(releasedImageIds)
+      }
+    }
   }
+  return applied.updatedTaskCount
 }
 
 export function reconcileSettingsDomain({
