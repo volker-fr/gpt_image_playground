@@ -26,8 +26,6 @@ const SETTINGS_MESSAGES = new Map([
   ['请至少选择一项同步内容', () => t('settingsMessages.selectAtLeastOneTypeOfData')],
   ['有任务正在进行，完成或停止后再导出。', () => t('settingsMessages.finishOrStopRunningTasksBeforeExporting')],
   ['有任务正在进行，完成或停止后再导入', () => t('settingsMessages.finishOrStopRunningTasksBeforeImporting')],
-  ['有任务正在进行，完成或停止后再同步', () => t('settingsMessages.finishOrStopRunningTasksBeforeSyncing')],
-  ['有任务正在进行，已跳过启动自动同步', () => t('settingsMessages.skippedStartupSyncBecauseTasksAreRunning')],
   ['有任务正在进行，完成或停止后再清理云端图片', () => t('settingsMessages.finishOrStopRunningTasksBeforeCleaning')],
   ['有任务正在进行，完成或停止后再清空云端数据', () => t('settingsMessages.finishOrStopRunningTasksBeforeClearing')],
   ['没有选择备份文件', () => t('settingsMessages.noBackupFilesSelected')],
@@ -44,6 +42,7 @@ const SETTINGS_MESSAGES = new Map([
   ['云端同步数据版本高于当前应用，请升级应用后再同步。', () => t('settingsMessages.theCloudDataUsesANewerFormat')],
   ['目标地址未返回有效的 WebDAV 响应，请检查 WebDAV 地址是否正确。', () => t('settingsMessages.invalidWebDavResponse')],
   ['已更新配置', () => t('settingsMessages.updatedConfiguration')],
+  ['任务进行期间暂缓更新配置', () => t('settingsMessages.configurationUpdatesDeferred')],
   ['已同步变更', () => t('settingsMessages.syncedChanges')],
   ['已是最新', () => t('settingsMessages.upToDate')],
 ])
