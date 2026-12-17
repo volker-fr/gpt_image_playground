@@ -1700,6 +1700,7 @@
   },
   "taskCard": {
     "annotatedEdit": "标注编辑",
+    "backgroundJobSaved": "任务已保存",
     "generatedImagesCouldNotBeDownloaded": "已生成，图片未下载",
     "generatedSomeImagesCouldNotBeDownloaded": "已生成，部分图片未下载",
     "generating": "生成中...",

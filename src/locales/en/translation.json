@@ -1748,6 +1748,7 @@
   },
   "taskCard": {
     "annotatedEdit": "Annotated edit",
+    "backgroundJobSaved": "Job saved",
     "generatedImagesCouldNotBeDownloaded": "Generated, images could not be downloaded",
     "generatedSomeImagesCouldNotBeDownloaded": "Generated, some images could not be downloaded",
     "generating": "Generating…",
