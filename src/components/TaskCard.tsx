@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { TaskRecord } from '../types'
-import { getGeneratedImageCount, getTaskLifecycle } from '../lib/taskState'
+import { getGeneratedImageCount, getTaskAsyncJob, getTaskLifecycle } from '../lib/taskState'
 import { useStore } from '../store'
 import { ensureImageThumbnailCached, subscribeImageThumbnail } from '../lib/imageCache'
 import { useNearViewport } from '../hooks/useNearViewport'
@@ -62,6 +62,7 @@ export default function TaskCard({
 
   const phase = getTaskLifecycle(task)
   const active = phase === 'running' || phase === 'recovering'
+  const backgroundJobSaved = active && getTaskAsyncJob(task)?.background === true
   // 定时更新运行中任务的计时
   useEffect(() => {
     if (!active) return
@@ -244,6 +245,12 @@ export default function TaskCard({
                 {t('common.reconnecting')}
               </span>
             </div>
+          )}
+          {backgroundJobSaved && (
+            <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-tint-blue px-1.5 py-0.5 text-xs text-tone-blue">
+              <CheckIcon className="h-3 w-3" />
+              {t('taskCard.backgroundJobSaved')}
+            </span>
           )}
           {phase === 'error' && (
             <div className="flex flex-col items-center gap-1 px-2">

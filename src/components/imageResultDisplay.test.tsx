@@ -97,6 +97,21 @@ async function renderImages(overrides: Partial<TaskRecord>) {
 }
 
 describe('图片结果参数', () => {
+  it('活动后台任务有有效回执时在卡片上显示保存状态', async () => {
+    const job = { kind: 'custom' as const, jobId: 'job_123', background: true as const, recoverable: false }
+    const before = await renderImages({ status: 'running', outputImages: [] })
+    expect(before.card.textContent).not.toContain('任务已保存')
+
+    const saved = await renderImages({ status: 'running', outputImages: [], asyncJob: job })
+    expect(saved.card.textContent).toContain('任务已保存')
+
+    const recovering = await renderImages({ status: 'error', outputImages: [], asyncJob: { ...job, recoverable: true } })
+    expect(recovering.card.textContent).toContain('任务已保存')
+
+    const done = await renderImages({ asyncJob: job })
+    expect(done.card.textContent).not.toContain('任务已保存')
+  })
+
   it('localizes historical stock profile names in the card and detail', async () => {
     const profileId = createDefaultOpenAIProfile().id
     setLanguage('en')
