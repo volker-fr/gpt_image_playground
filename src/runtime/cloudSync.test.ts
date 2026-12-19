@@ -157,6 +157,7 @@ describe('cloudSync end-to-end incremental sync', () => {
     mockDb.images.clear()
     mockDb.conversations.clear()
     mockDb.syncState = null
+    useSyncStatus.setState({ missingLocalImages: null })
     window.localStorage.clear()
     useStore.setState({
       tasks: [],
@@ -269,6 +270,116 @@ describe('cloudSync end-to-end incremental sync', () => {
     expect(res.downloadedTasks).toBe(1)
     expect(useStore.getState().tasks.map((t) => t.id)).toEqual(['t1'])
     expect(mockDb.images.has('img1')).toBe(true)
+  })
+
+  it('reports missing images with their outbound task and conversation owners and clears a verified retry', async () => {
+    const remote = createMemoryStorage()
+    const imageId = 'e5425ee28f13c0458a13cb092cc529bc5ffba9018e809c75f8585f8f054d6cdcf'
+    const task = makeTask('task-1', 'private prompt', [imageId])
+    const conversation = {
+      id: 'conversation-1',
+      title: 'private title',
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [],
+      rounds: [{
+        id: 'round-1',
+        index: 0,
+        userMessageId: 'message-1',
+        prompt: 'private conversation prompt',
+        inputImageIds: [imageId],
+        maskImageId: 'missing-mask',
+        outputTaskIds: [],
+        status: 'done' as const,
+        error: null,
+        createdAt: 1,
+        finishedAt: 2,
+      }],
+    }
+    mockDb.tasks.set(task.id, task)
+    mockDb.conversations.set(conversation.id, conversation)
+    useStore.setState({ tasks: [task], agentConversations: [conversation] })
+
+    const failed = await syncCloudData({ reason: 'startup', storageOverride: remote })
+    expect(failed.synced).toBe(false)
+    expect(await remote.list('tasks/deltas')).toEqual([])
+    expect(useSyncStatus.getState().missingLocalImages).toEqual({
+      scopeKey: getSyncScopeKey(TEST_SYNC_CONFIG),
+      images: [{
+        imageId,
+        owners: [{ type: 'task', id: task.id }, { type: 'conversation', id: conversation.id }],
+      }, {
+        imageId: 'missing-mask',
+        owners: [{ type: 'conversation', id: conversation.id }],
+      }],
+    })
+
+    mockDb.images.set(imageId, { id: imageId, dataUrl: IMG_PNG_1 })
+    mockDb.images.set('missing-mask', { id: 'missing-mask', dataUrl: IMG_PNG_2 })
+    const retried = await syncCloudData({ storageOverride: remote })
+    expect(retried.synced).toBe(true)
+    expect(useSyncStatus.getState().missingLocalImages).toBeNull()
+  })
+
+  it('reports an outbound image whose local record is listed but cannot be read', async () => {
+    const remote = createMemoryStorage()
+    const task = makeTask('task-1', 'task', ['unreadable-image'])
+    mockDb.tasks.set(task.id, task)
+    mockDb.images.set('unreadable-image', { id: 'unreadable-image', dataUrl: IMG_PNG_1 })
+    const { getStoredImageRecord } = await import('../lib/imageBlob')
+    vi.mocked(getStoredImageRecord).mockResolvedValueOnce(undefined)
+
+    const failed = await syncCloudData({ storageOverride: remote })
+    expect(failed.synced).toBe(false)
+    expect(await remote.list('tasks/deltas')).toEqual([])
+    expect(useSyncStatus.getState().missingLocalImages?.images).toEqual([
+      { imageId: 'unreadable-image', owners: [{ type: 'task', id: task.id }] },
+    ])
+  })
+
+  it('downloads an image already known to the cloud for a new outbound task without warning', async () => {
+    const remote = createMemoryStorage()
+    mockDb.tasks.set('first', makeTask('first', 'first', ['cloud-image']))
+    mockDb.images.set('cloud-image', { id: 'cloud-image', dataUrl: IMG_PNG_1 })
+    expect((await syncCloudData({ storageOverride: remote })).synced).toBe(true)
+
+    mockDb.images.delete('cloud-image')
+    mockDb.tasks.set('second', makeTask('second', 'second', ['cloud-image']))
+    const synced = await syncCloudData({ storageOverride: remote })
+    expect(synced).toMatchObject({ synced: true, uploadedTasks: 1, downloadedImages: 1 })
+    expect(useSyncStatus.getState().missingLocalImages).toBeNull()
+  })
+
+  it('preserves disabled and configuration-only sync behavior without reporting missing images', async () => {
+    const remote = createMemoryStorage()
+    mockDb.tasks.set('task-1', makeTask('task-1', 'task', ['missing-image']))
+    const disabled = await syncCloudData({
+      storageOverride: remote,
+      configOverride: { ...TEST_SYNC_CONFIG, enabled: false },
+    })
+    expect(disabled).toMatchObject({ synced: false })
+    expect(useSyncStatus.getState().missingLocalImages).toBeNull()
+
+    const settingsOnly = await syncCloudData({
+      storageOverride: remote,
+      configOverride: { ...TEST_SYNC_CONFIG, syncTasks: false, syncSettings: true },
+    })
+    expect(settingsOnly.synced).toBe(true)
+    expect(useSyncStatus.getState().missingLocalImages).toBeNull()
+  })
+
+  it('does not report an image blocker when sync is canceled during the local image check', async () => {
+    const remote = createMemoryStorage()
+    mockDb.tasks.set('task-1', makeTask('task-1', 'task', ['missing-image']))
+    const { getAllImageIds } = await import('../lib/db')
+    vi.mocked(getAllImageIds).mockImplementationOnce(async () => {
+      cancelDataProgress()
+      return []
+    })
+
+    const canceled = await syncCloudData({ storageOverride: remote })
+    expect(canceled).toMatchObject({ synced: false, canceled: true })
+    expect(useSyncStatus.getState().missingLocalImages).toBeNull()
   })
 
   it('does not delete cloud records when local tasks vanish unexpectedly without explicit delete markers', async () => {

@@ -28,11 +28,17 @@ export interface LocalSyncState {
   lastSyncSummary: string | null
 }
 
+export interface MissingLocalSyncImage {
+  imageId: string
+  owners: Array<{ type: 'task' | 'conversation'; id: string }>
+}
+
 export interface SyncStatusSnapshot {
   syncing: boolean
   scopeKey: string
   lastSyncAt: number | null
   lastSyncSummary: string | null
+  missingLocalImages: { scopeKey: string; images: MissingLocalSyncImage[] } | null
 }
 
 export function createEmptyPendingDeletes(): PendingSyncDeletes {
@@ -247,6 +253,7 @@ export const useSyncStatus = create<SyncStatusSnapshot>(() => ({
   scopeKey: '',
   lastSyncAt: null,
   lastSyncSummary: null,
+  missingLocalImages: null,
 }))
 
 function publishSyncStatus(state: LocalSyncState) {

@@ -37,6 +37,7 @@ import { useStore } from '../store/state'
 import {
   applySyncedSettingsAndCalibrateBaseline,
   applySyncedTaskDomain,
+  MissingLocalSyncImagesError,
   reconcileSettingsDomain,
   reconcileTaskDomainAndImages,
 } from './cloudSyncDomains'
@@ -306,6 +307,16 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
             favoriteCollections: latestStore.favoriteCollections,
             defaultFavoriteCollectionId: latestStore.defaultFavoriteCollectionId,
             imageSourceUrls: latestStore.imageSourceUrls,
+            onLocalImagesVerified: () => {
+              if (!signal.aborted && useSyncStatus.getState().missingLocalImages?.scopeKey === scopeKey) {
+                useSyncStatus.setState({ missingLocalImages: null })
+              }
+            },
+          }).catch((err: unknown) => {
+            if (config.enabled && !signal.aborted && err instanceof MissingLocalSyncImagesError) {
+              useSyncStatus.setState({ missingLocalImages: { scopeKey, images: err.images } })
+            }
+            throw err
           })
           : null
 
