@@ -47,6 +47,53 @@ describe('task retry', () => {
     })
   })
 
+  it.each([
+    ['active profile', 'composer', 'gpt-image-2.5', 'gpt-image-2.5', 'composer'],
+    ['saved profile', 'saved', 'gpt-image-2.6', 'gpt-image-2.6', 'saved'],
+    ['legacy task', undefined, 'gpt-image-2.5', 'gpt-image-2.5', 'composer'],
+    ['removed model', 'saved', 'gpt-image-retired', 'gpt-image-2', 'composer'],
+  ])('reruns a saved edit with the expected model (%s) without changing the composer', async (_label, apiProfileId, apiModel, expectedModel, expectedProfileId) => {
+    const settings = {
+      ...normalizeSettings({
+        ...useStore.getState().settings,
+        profiles: [
+          createDefaultOpenAIProfile({
+            id: 'composer', baseUrl: 'https://api.example.com/v1', apiKey: 'test-key',
+            model: 'gpt-image-2, gpt-image-2.5', selectedModel: 'gpt-image-2',
+          }),
+          createDefaultOpenAIProfile({
+            id: 'saved', baseUrl: 'https://saved.example.com/v1', apiKey: 'test-key',
+            model: 'gpt-image-2, gpt-image-2.6', selectedModel: 'gpt-image-2',
+          }),
+        ],
+        activeProfileId: 'composer',
+      }),
+      baseUrl: 'https://composer.example.com/v1',
+      apiKey: 'composer-key',
+    }
+    const saved = task({ apiProfileId, apiModel, prompt: 'Edit the saved image', inputImageIds: [imageA.id] })
+    await putDbTask(saved)
+    await putImage({ ...imageA, source: 'upload', createdAt: 1 })
+    useStore.setState({ settings, tasks: [saved], prompt: 'Next draft', inputImages: [imageB] })
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: [] })
+
+    await retryTask(saved)
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]).toMatchObject({ status: 'done', apiModel: expectedModel }))
+    expect(callImageApi).toHaveBeenCalledWith(expect.objectContaining({
+      settings: expect.objectContaining({
+        activeProfileId: expectedProfileId,
+        model: expectedModel,
+        baseUrl: `https://${expectedProfileId}.example.com/v1`,
+        apiKey: expectedProfileId === 'composer' ? 'composer-key' : 'test-key',
+      }),
+      prompt: saved.prompt,
+      inputImageDataUrls: [imageA.dataUrl],
+    }))
+    expect(useStore.getState()).toMatchObject({ prompt: 'Next draft', inputImages: [imageB] })
+    expect(getActiveApiProfile(useStore.getState().settings).model).toBe('gpt-image-2')
+    expect(useStore.getState().settings).toBe(settings)
+  })
+
   it('persists prompt hints and clears them when retrying without hints', async () => {
     const hints = { prefix: '生成图像：', suffix: '请使用 google:search 搜索相关信息。' }
     useStore.setState({ appMode: 'gallery', prompt: 'example', inputImages: [], params: { ...DEFAULT_PARAMS } })

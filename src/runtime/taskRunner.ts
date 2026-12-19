@@ -494,7 +494,12 @@ export async function retryTask(task: TaskRecord) {
   const { settings, tasks } = state
   const source = tasks.find((item) => item.id === task.id)
   if (!source || isTaskActive(source)) return
-  const activeProfile = getActiveApiProfile(settings)
+  const normalizedSettings = normalizeSettings(settings)
+  const usesCurrentProfile = !source.apiProfileId || source.apiProfileId === normalizedSettings.activeProfileId
+  const savedProfile = usesCurrentProfile || !source.apiModel ? null : getTaskApiProfile(normalizedSettings, source)
+  const activeProfile = savedProfile && savedProfile.model === source.apiModel && (!isPresetConfigOnlyEnabled() || isPresetProfile(savedProfile.id))
+    ? savedProfile
+    : getActiveApiProfile(settings, normalizedSettings, usesCurrentProfile ? source.apiModel : undefined)
   const inputImageUrls = source.inputImageIds.map((id, idx) => idx === 0 && source.markupImageId ? null : state.imageSourceUrls[id] ?? null)
   const prepared = resolveImageSpec(settings, activeProfile, { ...source.params, ...source.searchPreferences }, {
     inputImageCount: source.inputImageIds.length, hasMask: Boolean(source.maskImageId), formatPolicy: 'retry', explicitParams: {},
