@@ -115,7 +115,18 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
 
   return (
     <div className="min-w-0 max-sm:flex-auto">
-      <div ref={rootRef} className="relative flex min-w-0 flex-col justify-center max-sm:h-8" data-model-picker>
+      <div
+        ref={rootRef}
+        className="relative flex min-w-0 flex-col justify-center max-sm:h-8"
+        data-model-picker
+        onKeyDown={(event) => {
+          if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
+          event.preventDefault()
+          dismissAllTooltips()
+          setOpen(false)
+          triggerRef.current?.focus()
+        }}
+      >
         <button
           ref={triggerRef}
           type="button"
@@ -129,7 +140,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
         >
           <span className="min-w-0 truncate">{value}</span>
           {canSwitchProfile && groups.length > 1 && activeProfileName && (
-            <span className="flex-shrink-0 truncate text-fg-faint">· {activeProfileName}</span>
+            <span className="max-w-[40%] shrink-0 truncate text-fg-faint">· {activeProfileName}</span>
           )}
           <ChevronDownIcon className={`ml-auto w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
         </button>
@@ -187,6 +198,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                           setHoveredModel(null)
                           setOpen(false)
                           onChange(group.profileId, model)
+                          triggerRef.current?.focus()
                         }}
                         onMouseEnter={() => setHoveredModel(key)}
                         onMouseLeave={() => setHoveredModel(null)}

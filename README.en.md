@@ -120,7 +120,7 @@ Supports text-to-image, reference-image editing, canvas annotations, mask editin
 
 ## ✨ Features
 
-- **Multi-model & multi-provider**: Supports GPT Image, Gemini (Nano Banana), Grok, Seedream, and other mainstream image models. Save multiple API profiles, quickly search and switch models, and get automatic warnings for unsupported legacy models.
+- **Multi-model & multi-provider**: Supports GPT Image, Gemini (Nano Banana), Grok, Seedream, and other mainstream image models. Save multiple API profiles, search and switch models next to the submit button, and get automatic warnings for unsupported legacy models.
 - **Connect nonstandard APIs**: Configure request mappings and response extraction through [Custom Providers](#custom-provider-config) without touching code—or have an external LLM generate the configuration from API documentation.
 - **From generation to refinement**: Supports multiple reference images, local masks, drawing canvas, and comment annotations. Feed generated results directly into the next edit pass, and produce transparent backgrounds, SVGs, or GIFs where supported by the model.
 - **Batch generation & live preview**: Generate multiple images per prompt or submit multiple prompts in batch with queued or concurrent execution. Includes streaming previews, live progress tracking, and failed-task retry.

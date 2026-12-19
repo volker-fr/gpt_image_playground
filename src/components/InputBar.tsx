@@ -15,6 +15,7 @@ import ButtonTooltip from './input/buttonTooltip'
 import DragUploadOverlay from './input/dragUploadOverlay'
 import InputBatchBars from './input/inputBatchBars'
 import InputParamsPanel from './input/inputParamsPanel'
+import ModelPicker from './input/ModelPicker'
 import PromptMentionEditor, { type PromptMentionEditorHandle } from './input/PromptMentionEditor'
 import ReferenceImageStrip from './input/ReferenceImageStrip'
 import { useImageUpload } from './input/useImageUpload'
@@ -457,11 +458,6 @@ export default function InputBar() {
                 <InputParamsPanel
                   spec={imageSpec}
                   activeProfile={activeProfile}
-                  modelGroups={visibleModelGroups}
-                  getModelUnsupportedReason={getModelUnsupportedReason}
-                  canSwitchProfile={canSwitchProfile}
-                  onModelChange={handleModelPick}
-                  onOpenSettings={openApiSettings}
                   autoSizeReason={autoSizeReason}
                   onOpenSizePicker={() => setShowSizePicker(true)}
                   showBatch={showBatch}
@@ -471,10 +467,21 @@ export default function InputBar() {
                 {isMobile && <div className="h-2" />}
               </div>
             </div>
-            <div className="flex items-center gap-2 sm:shrink-0">
+            <div className="flex min-w-0 items-center gap-2 sm:shrink-0">
               {addImageButton}
+              <div className="min-w-0 flex-1 sm:max-w-60 sm:flex-none">
+                <ModelPicker
+                  value={activeProfile.model}
+                  groups={visibleModelGroups}
+                  activeProfileId={activeProfile.id}
+                  canSwitchProfile={canSwitchProfile}
+                  getUnsupportedReason={getModelUnsupportedReason}
+                  onChange={handleModelPick}
+                  onOpenSettings={openApiSettings}
+                />
+              </div>
               <div
-                className="relative flex-1 sm:flex-none"
+                className="relative shrink-0"
                 onMouseEnter={() => setSubmitHover(true)}
                 onMouseLeave={() => setSubmitHover(false)}
               >
@@ -483,7 +490,7 @@ export default function InputBar() {
                   onClick={() => activeAgentIsRunning ? stopActiveAgentResponse() : hasSubmitApiConfig ? submitCurrentMode() : setShowSettings(true)}
                   disabled={activeAgentIsRunning ? false : hasSubmitApiConfig ? !canSubmit : false}
                   aria-label={submitButtonAriaLabel}
-                  className={`w-full flex items-center justify-center gap-2 py-2.5 sm:p-2.5 rounded-xl text-sm font-medium transition-all shadow-sm sm:hover:shadow ${
+                  className={`w-full flex items-center justify-center gap-2 px-3 py-2.5 sm:p-2.5 rounded-xl text-sm font-medium transition-all shadow-sm sm:hover:shadow ${
                     activeAgentIsRunning
                       ? 'btn-danger'
                       : !hasSubmitApiConfig
