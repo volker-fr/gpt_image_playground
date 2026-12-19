@@ -317,7 +317,7 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
         : codexCliSize ? sizePolicy.normalizePixels(pixels)
         : model.falAutoSize && pixels === 'auto' ? DEFAULT_FAL_IMAGE_SIZE : pixels
       const concrete = Boolean(parseImageDimensions(size))
-      const pixelsOnly = request && !mapped('size') && request.maps('$size.pixels')
+      const pixelsOnly = request && !mapped('size') && request.pixelSize
       const invalidSize = sizeMode === 'pixels' && size !== 'auto' && !concrete && (!request || pixelsOnly || codexCliSize || SIZE_PATTERN.test(size))
         ? 'size 必须是有效的具体宽高（如 1536x1024）' : undefined
       const requestSize = sizeDisabled ? undefined : sizeMode === 'aspect-ratio' ? ratioUsesSize ? ratio : undefined
