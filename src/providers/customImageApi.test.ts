@@ -18,6 +18,32 @@ describe('callImageApi (custom providers)', () => {
     vi.useRealTimers()
   })
 
+  it.each([
+    ['1024x768', { width: 1024, height: 768 }],
+    ['auto', {}],
+  ] as const)('submits native async image dimensions for size %s', async (size, dimensions) => {
+    vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+    const settings = normalizeSettings({
+      activeProfileId: 'test',
+      profiles: [{ id: 'test', provider: 'custom-test', model: 'model', apiKey: 'test', apiProxy: true, backgroundJobs: true }],
+      customProviders: [{
+        id: 'custom-test', name: 'Test', imageSize: { mode: 'pixels' },
+        submit: { path: 'images/generations', body: { size: '$size.pixels' } },
+        backgroundJobs: {
+          submit: { path: 'sdcpp/v1/img_gen', taskIdPath: 'id', body: { prompt: '$prompt', width: '$size.width', height: '$size.height' } },
+          poll: { path: 'sdcpp/v1/jobs/{taskId}', statusPath: 'status', successValues: ['completed'], result: { b64JsonPaths: ['image'] } },
+        },
+      }],
+    })
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ id: 'job_1' }))
+      .mockResolvedValueOnce(jsonResponse({ status: 'completed', image: 'aW1hZ2U=' }))
+
+    await callImageApi({ settings, prompt: 'prompt', params: { ...DEFAULT_PARAMS, size }, inputImageDataUrls: [] })
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api-proxy/sdcpp/v1/img_gen', '/api-proxy/sdcpp/v1/jobs/job_1'])
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ prompt: 'prompt', ...dimensions })
+  })
+
   it.each(['POST', 'GET'] as const)('uses the same-origin API proxy path for sync custom providers using %s', async (method) => {
     vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
