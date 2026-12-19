@@ -6,9 +6,9 @@ import { ensureImageCached, getCachedImage } from '../../lib/imageCache'
 import { isPrivacyHiddenTask } from '../../lib/privacyMode'
 import { getTaskPromptText, stripImageMentionMarkers } from '../../lib/promptImageMentions'
 import { isRunningGalleryTask, useStore } from '../../store'
-import { ChevronDownIcon, ChevronRightIcon, DragHandleIcon } from '../icons'
+import { ChevronDownIcon, ChevronRightIcon, DragHandleIcon, TrashIcon } from '../icons'
 import type { GalleryQueueJob } from '../../types'
-import { moveGalleryJob } from '../../runtime/galleryQueue'
+import { deleteGalleryJob, moveGalleryJob } from '../../runtime/galleryQueue'
 import { TooltipButton } from '../TooltipButton'
 import MarkupOverlay from './markupOverlay'
 import { CHIP_BASE_CLASS, CHIP_IDLE_CLASS } from './paramPopoverChip'
@@ -163,6 +163,16 @@ export default function GalleryQueue() {
                         <ChevronDownIcon aria-hidden="true" className="h-3.5 w-3.5" />
                       </TooltipButton>
                     </div>
+                  )}
+                  {job && !running && (
+                    <TooltipButton
+                      tooltip={t('galleryQueue.deleteJob')}
+                      wrapperClassName="relative inline-flex shrink-0"
+                      className="rounded p-1.5 text-fg-muted hover:bg-danger-hover hover:text-tone-red"
+                      onClick={() => void deleteGalleryJob(id)}
+                    >
+                      <TrashIcon aria-hidden="true" className="h-3.5 w-3.5" />
+                    </TooltipButton>
                   )}
                 </div>
                 {job && expandedId === id && (
