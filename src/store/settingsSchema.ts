@@ -276,7 +276,11 @@ export function getAgentImageApiProfile(settings: Partial<AppSettings> | unknown
   return getAgentApiProfile(normalizeSettings(settings), 'image')
 }
 
-export function getActiveApiProfile(settings: Partial<AppSettings> | unknown, normalized = normalizeSettings(settings)): ApiProfile {
+export function getActiveApiProfile(
+  settings: Partial<AppSettings> | unknown,
+  normalized = normalizeSettings(settings),
+  preferredModel?: string,
+): ApiProfile {
   const record = settings && typeof settings === 'object' ? settings as Record<string, unknown> : {}
   const profile = normalized.profiles.find((p) => p.id === normalized.activeProfileId) ?? normalized.profiles[0] ?? createDefaultOpenAIProfile()
   const apiMode = supportsResponsesApi(profile.provider) && (record.apiMode === 'images' || record.apiMode === 'responses')
@@ -294,7 +298,7 @@ export function getActiveApiProfile(settings: Partial<AppSettings> | unknown, no
     apiProxy: typeof record.apiProxy === 'boolean' ? record.apiProxy : profile.apiProxy,
     streamImages: getProfileOptions(profile.provider).streaming && typeof record.streamImages === 'boolean' ? record.streamImages : profile.streamImages,
     streamPartialImages: normalizeStreamPartialImages(record.streamPartialImages, profile.streamPartialImages),
-  }, undefined, getCustomProviderDefinition(normalized, profile.provider))
+  }, preferredModel, getCustomProviderDefinition(normalized, profile.provider))
 }
 
 export function createSettingsForApiProfile(settings: AppSettings, profile: ApiProfile): AppSettings {
