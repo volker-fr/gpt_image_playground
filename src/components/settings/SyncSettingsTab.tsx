@@ -12,7 +12,7 @@ import {
   MIN_SYNC_CONCURRENCY,
   validateSyncConnectionConfig,
 } from '../../lib/syncConfig'
-import { useSyncStatus } from '../../lib/syncStateStorage'
+import { useSyncStatus, type MissingLocalSyncImage } from '../../lib/syncStateStorage'
 import { cleanupUnusedCloudImages, clearCloudSyncData, syncCloudData, testCloudSyncConnection, useStore } from '../../store'
 import { BoundedNumberInput } from '../BoundedNumberInput'
 import { Checkbox } from '../Checkbox'
@@ -38,6 +38,7 @@ import { translateSettingsMessage, translateSyncSummary } from '../../lib/settin
 interface SyncSettingsTabProps {
   onBeforeSync?: () => void
   onReloadSettings: () => void
+  onClose: () => void
 }
 
 function formatSyncTime(timestamp: number, language: Language) {
@@ -67,7 +68,65 @@ function InfoHint({ text, label }: { text: string; label: string }) {
   )
 }
 
-export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: SyncSettingsTabProps) {
+function MissingLocalImagesWarning({ images, busy, onClose }: {
+  images: MissingLocalSyncImage[]
+  busy: boolean
+  onClose: () => void
+}) {
+  const tasks = useStore((s) => s.tasks)
+  const conversations = useStore((s) => s.agentConversations)
+  const privacyMode = useStore((s) => Boolean(s.privacyMode))
+  const taskIds = new Set(tasks.map((task) => task.id))
+  const conversationIds = new Set(conversations.map((conversation) => conversation.id))
+
+  return (
+    <section role="status" data-selectable-text className="space-y-2 rounded-xl bg-tint-red px-3 py-2 text-xs leading-relaxed text-tone-red">
+      <h4 className="text-sm font-bold">{t('syncSettingsTab.missingLocalImagesBlockedSync')}</h4>
+      {privacyMode ? <p>{t('syncSettingsTab.missingImageDetailsHidden')}</p> : (
+        <ul className="space-y-2">
+          {images.map((image) => (
+            <li key={image.imageId}>
+              {t('detailModal.imageId')} <code className="break-all">{image.imageId}</code>
+              <ul className="space-y-0.5 pl-3">
+                {image.owners.map((owner) => {
+                  const isTask = owner.type === 'task'
+                  const canOpen = isTask ? taskIds.has(owner.id) : conversationIds.has(owner.id)
+                  return (
+                    <li key={owner.type + ':' + owner.id} className="flex flex-wrap items-baseline gap-x-2">
+                      <span>{t(isTask ? 'detailModal.taskId' : 'syncSettingsTab.agentConversationId')} <code className="break-all">{owner.id}</code></span>
+                      {canOpen && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="underline underline-offset-2 disabled:opacity-50"
+                          onClick={() => {
+                            const state = useStore.getState()
+                            if (state.privacyMode || useSettingsDataTransfer.getState().mode) return
+                            onClose()
+                            if (isTask) {
+                              state.setDetailTaskId(owner.id)
+                              return
+                            }
+                            state.setAppMode('agent')
+                            if (useStore.getState().appMode === 'agent') state.setActiveAgentConversationId(owner.id)
+                          }}
+                        >
+                          {t(isTask ? 'syncSettingsTab.openTask' : 'syncSettingsTab.openAgentConversation')}
+                        </button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+export default function SyncSettingsTab({ onBeforeSync, onReloadSettings, onClose }: SyncSettingsTabProps) {
   const language = useLanguage()
   const syncConfig = useStore((s) => s.syncConfig)
   const setSyncConfig = useStore((s) => s.setSyncConfig)
@@ -85,6 +144,10 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
   const canOperate = !validationError && !dataTransferMode && !testing
   const canSync = canOperate && hasSyncContentSelected(syncConfig, presetConfigOnly)
   const currentScopeKey = getSyncScopeKey(syncConfig)
+  const missingLocalImages = syncConfig.enabled && syncConfig.syncTasks
+    && syncStatus.missingLocalImages?.scopeKey === currentScopeKey
+    ? syncStatus.missingLocalImages.images
+    : null
   const showLastSync = Boolean(syncStatus.lastSyncAt && syncStatus.scopeKey === currentScopeKey)
   const lastSyncSummary = syncStatus.lastSyncSummary ? translateSyncSummary(syncStatus.lastSyncSummary) : ''
 
@@ -207,6 +270,10 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
           </div>
         </div>
       </section>
+
+      {missingLocalImages && (
+        <MissingLocalImagesWarning images={missingLocalImages} busy={Boolean(dataTransferMode)} onClose={onClose} />
+      )}
 
       <section className={`${SETTING_CARD_CLASS} space-y-4`}>
         <div className="mb-1 flex items-center gap-2">

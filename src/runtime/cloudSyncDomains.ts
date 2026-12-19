@@ -41,7 +41,7 @@ import {
   type SyncEntityRecord,
   type SyncImageMeta,
 } from '../lib/syncModel'
-import type { LocalSyncState, SyncDeleteEntityType } from '../lib/syncStateStorage'
+import type { LocalSyncState, MissingLocalSyncImage, SyncDeleteEntityType } from '../lib/syncStateStorage'
 import type { SyncStorage } from '../lib/syncStorage'
 import { isHttpUrl } from '../providers/imagePipeline'
 import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, isDefaultOpenAIProfile } from '../providers/profileConfig'
@@ -63,6 +63,26 @@ import {
   syncPresetVisibility,
   validateIncomingSettingsSafety,
 } from './dataApply'
+
+export class MissingLocalSyncImagesError extends Error {
+  readonly images: MissingLocalSyncImage[]
+
+  constructor(imageIds: string[], tasks: TaskRecord[], conversations: AgentConversation[]) {
+    super(t('cloudSync.missingLocalImageAborted', { imageId: imageIds[0].slice(0, 12) }))
+    const byImage = new Map<string, MissingLocalSyncImage>(imageIds.map((imageId) => [imageId, { imageId, owners: [] }]))
+    for (const task of tasks) {
+      for (const id of collectReferencedImageIds([task])) {
+        byImage.get(id)?.owners.push({ type: 'task', id: task.id })
+      }
+    }
+    for (const conversation of conversations) {
+      for (const id of collectReferencedImageIds([], [conversation])) {
+        byImage.get(id)?.owners.push({ type: 'conversation', id: conversation.id })
+      }
+    }
+    this.images = Array.from(byImage.values())
+  }
+}
 
 export interface TaskDomainApplyPayload {
   tasks: TaskRecord[]
@@ -155,6 +175,7 @@ export async function reconcileTaskDomainAndImages({
   favoriteCollections,
   defaultFavoriteCollectionId,
   imageSourceUrls,
+  onLocalImagesVerified,
 }: {
   storage: SyncStorage
   taskPull: RemoteDomainPull
@@ -168,6 +189,7 @@ export async function reconcileTaskDomainAndImages({
   favoriteCollections: FavoriteCollection[]
   defaultFavoriteCollectionId: string | null
   imageSourceUrls: Record<string, string>
+  onLocalImagesVerified: () => void
 }): Promise<TaskDomainReconcileResult> {
   const storedTasks = (await getAllTasks())
     .filter((task) => task.status !== 'running')
@@ -214,10 +236,9 @@ export async function reconcileTaskDomainAndImages({
     .filter((conv) => !isEmptyAgentConversation(conv))
     .sort((a, b) => b.updatedAt - a.updatedAt)
 
-  const outboundReferencedImageIds = collectReferencedImageIds(
-    Object.values(taskRes.outbound).map((r) => r.value).filter((v): v is TaskRecord => Boolean(v)),
-    Object.values(convRes.outbound).map((r) => r.value).filter((v): v is AgentConversation => Boolean(v)),
-  )
+  const outboundTasks = Object.values(taskRes.outbound).map((r) => r.value).filter((v): v is TaskRecord => Boolean(v))
+  const outboundConversations = Object.values(convRes.outbound).map((r) => r.value).filter((v): v is AgentConversation => Boolean(v))
+  const outboundReferencedImageIds = collectReferencedImageIds(outboundTasks, outboundConversations)
   const allMergedReferencedIds = collectReferencedImageIds(mergedTasksList, mergedAgentConversations)
   const allReferencedList = Array.from(new Set([...outboundReferencedImageIds, ...allMergedReferencedIds]))
   const localImageIds = isTauri
@@ -244,7 +265,7 @@ export async function reconcileTaskDomainAndImages({
     (id) => !localImageIds.has(id) && !remoteImagesMap[id],
   )
   if (missingOutboundImageIds.length) {
-    throw new Error(t('cloudSync.missingLocalImageAborted', { imageId: missingOutboundImageIds[0].slice(0, 12) }))
+    throw new MissingLocalSyncImagesError(missingOutboundImageIds, outboundTasks, outboundConversations)
   }
 
   let uploadedImages = 0
@@ -255,7 +276,11 @@ export async function reconcileTaskDomainAndImages({
       const binary = await readLocalImageBytes(imageId)
       if (!binary) {
         if (!remoteImagesMap[imageId]) {
-          throw new Error(t('cloudSync.missingLocalImageAborted', { imageId: imageId.slice(0, 12) }))
+          throw new MissingLocalSyncImagesError(
+            [imageId],
+            needFullBlobVerify ? mergedTasksList : outboundTasks,
+            needFullBlobVerify ? mergedAgentConversations : outboundConversations,
+          )
         }
         return
       }
@@ -288,6 +313,7 @@ export async function reconcileTaskDomainAndImages({
       updateDataProgress('上传图片', ++uploadedDone, uploadCandidates.length, 'image')
     })
   }
+  onLocalImagesVerified()
 
   const missingImageMetas = Array.from(allMergedReferencedIds)
     .filter((id) => !localImageIds.has(id))

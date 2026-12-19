@@ -1688,6 +1688,7 @@
   "syncSettingsTab": {
     "aboutPathStyleAddressing": "About path-style addressing",
     "accessKeyId": "Access Key ID",
+    "agentConversationId": "Agent conversation ID",
     "browserAccessToWebdavRequiresCorsPublic": "Browser access to WebDAV requires CORS. Public providers such as Nutstore may block direct browser access. Use the desktop app, a same-origin reverse proxy, or S3-compatible storage.",
     "bucket": "Bucket",
     "cleanUpUnreferencedCloudImages": "Clean up unreferenced cloud images",
@@ -1707,6 +1708,10 @@
     "lastSyncedAt": "Last synced: {{time}}",
     "lastSyncedWithSummary": "Last synced: {{time}} ({{summary}})",
     "maximumSimultaneousImageUploadsOrDownloadsDefault": "Maximum simultaneous image uploads or downloads ({{value}}–{{value2}}, default {{value3}}). Lower this if your storage service rate-limits requests.",
+    "missingImageDetailsHidden": "Record details are hidden in privacy mode",
+    "missingLocalImagesBlockedSync": "Missing local images stopped sync",
+    "openAgentConversation": "Open Agent conversation",
+    "openTask": "Open task",
     "passwordOrAppPasswordOptional": "Password or app password (optional)",
     "permanentlyDeleteAllSyncedDataFromThe": "Permanently delete all synced data from the current cloud storage folder? Local data will remain.",
     "recommendedForServicesSuchAsCloudflareR2": "Recommended for services such as Cloudflare R2 and MinIO",

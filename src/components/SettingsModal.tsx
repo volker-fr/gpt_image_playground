@@ -323,6 +323,7 @@ export default function SettingsModal() {
                 <SyncSettingsTab
                   onBeforeSync={commitPendingDraft}
                   onReloadSettings={reloadDraftFromStore}
+                  onClose={handleClose}
                 />
               )}
 
