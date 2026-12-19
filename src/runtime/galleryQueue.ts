@@ -144,6 +144,19 @@ export async function clearGalleryQueue() {
   await mutateQueue((state) => state.jobs.length ? { ...state, jobs: [] } : state)
 }
 
+export async function deleteGalleryJob(id: string) {
+  try {
+    await mutateQueue((state) => {
+      const cutoff = useStore.getState().privacyMode?.startedAt ?? -Infinity
+      if (!state.jobs.some((job) => job.id === id && !job.running && job.queuedAt >= cutoff)) return state
+      return { ...state, jobs: state.jobs.filter((job) => job.id !== id) }
+    })
+    wakeGalleryQueue()
+  } catch (err) {
+    reportQueueError(err)
+  }
+}
+
 function otherGalleryWork() {
   return useSettingsDataTransfer.getState().mode === 'clear' || Boolean(activeBatch)
     || useStore.getState().tasks.some((task) => !task.galleryQueueJobId && isRunningGalleryTask(task))

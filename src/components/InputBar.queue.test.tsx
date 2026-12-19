@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
 import { putImage } from '../lib/db'
 import { readGalleryQueue } from '../lib/galleryQueueStorage'
-import { clearGalleryQueue, loadGalleryQueue, resumeGalleryQueue } from '../runtime/galleryQueue'
+import { clearGalleryQueue, deleteGalleryJob, loadGalleryQueue, resumeGalleryQueue } from '../runtime/galleryQueue'
 import { setLanguage } from '../lib/i18n'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { stopBatchPrompts, useStore } from '../store'
@@ -202,7 +202,7 @@ describe('Gallery job queue', () => {
     expect(reference.has('mask')).toBe(false)
   })
 
-  it.for(['new', 'overwriteFailed'] as const)('highlights queued retries and skips duplicate jobs (%s)', async (retryMode, { onTestFinished }) => {
+  it.for(['new', 'overwriteFailed'] as const)('highlights queued retries, skips duplicates and resets the icon after deletion (%s)', async (retryMode, { onTestFinished }) => {
     const { container, render } = await setup(onTestFinished)
     act(() => render(true))
     const first = deferred<Response>()
@@ -260,7 +260,17 @@ describe('Gallery job queue', () => {
     await act(async () => waiting.click())
     expect(queue.querySelector('p[data-selectable-text]')?.textContent).toBe(failed.prompt)
     expect(queue.querySelector('img')?.getAttribute('src')).toBe(reference.dataUrl)
+
+    await act(async () => {
+      waiting.closest('li')!.querySelector<HTMLButtonElement>('button[aria-label="Delete queued job"]')!.click()
+      await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(1))
+    })
     expect(useStore.getState().tasks.find((item) => item.id === failed.id)).toEqual(failed)
+    expect(cardRetry()?.getAttribute('aria-label')).toBe('Retry task')
+    expect(cardRetry()?.classList.contains('bg-tint-blue-strong')).toBe(false)
+    await act(async () => cardRetry()!.click())
+    expect(useStore.getState().galleryQueue).toHaveLength(2)
+    expect(cardRetry()?.getAttribute('aria-label')).toBe('Retry task (in queue)')
 
     act(() => {
       useStore.getState().setSettings({ profiles: [{ ...settingsAtRetry.profiles[0], selectedModel: 'gpt-image-2.6' }] })
@@ -413,6 +423,48 @@ describe('Gallery job queue', () => {
       await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(0))
     })
     expect(requests.mock.calls.map(([, init]) => JSON.parse(init?.body as string).prompt)).toEqual(reordered)
+  })
+
+  it('deletes a waiting job from the saved queue and skips it during execution', async ({ onTestFinished }) => {
+    const { container } = await setup(onTestFinished)
+    const first = deferred<Response>()
+    const requests = vi.fn<typeof globalThis.fetch>()
+      .mockReturnValueOnce(first.promise)
+      .mockImplementation(async () => result())
+    vi.stubGlobal('fetch', requests)
+
+    for (const [idx, prompt] of ['First generation', 'Delete this job', 'Keep this job'].entries()) {
+      act(() => useStore.getState().setPrompt(prompt))
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>(idx ? 'button[aria-label="Add to queue"]' : 'button[aria-label="Generate image"]')!.click()
+        await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(idx + 1))
+      })
+    }
+    await act(async () => vi.waitFor(() => expect(requests).toHaveBeenCalledOnce()))
+
+    const queue = container.querySelector('[aria-label="Job queue"]')!
+    act(() => queue.querySelector<HTMLButtonElement>('button')!.click())
+    const rows = () => Array.from(queue.querySelectorAll('li'))
+    const deleteSelector = 'button[aria-label="Delete queued job"]'
+    expect(rows()[0].querySelector(deleteSelector)).toBeNull()
+    await act(async () => {
+      await deleteGalleryJob(useStore.getState().galleryQueue[0].id)
+    })
+    expect(useStore.getState().galleryQueue).toHaveLength(3)
+
+    await act(async () => {
+      rows()[1].querySelector<HTMLButtonElement>(deleteSelector)!.click()
+      await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(2))
+    })
+    expect(queue.textContent).not.toContain('Delete this job')
+    expect(rows()[1].querySelector(deleteSelector)).not.toBeNull()
+    expect((await readGalleryQueue()).jobs.map((job) => job.prompts[0])).toEqual(['First generation', 'Keep this job'])
+
+    await act(async () => {
+      first.resolve(result())
+      await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(0))
+    })
+    expect(requests.mock.calls.map(([, init]) => JSON.parse(init?.body as string).prompt)).toEqual(['First generation', 'Keep this job'])
   })
 
   it('keeps Batch concurrency and starts the next submission after active Batch requests finish', async ({ onTestFinished }) => {

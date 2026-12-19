@@ -754,6 +754,7 @@
     "alreadyQueued": "已跳过：任务已在队列中",
     "apiConfigurationUnavailable": "队列任务的 API 配置不可用",
     "batchPrompts": "批量 · {{promptCount}} 条",
+    "deleteJob": "删除待处理任务",
     "jobQueue": "任务队列",
     "moveDown": "下移任务",
     "moveUp": "上移任务",

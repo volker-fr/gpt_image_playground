@@ -774,6 +774,7 @@
     "alreadyQueued": "Skipped: already in the queue",
     "apiConfigurationUnavailable": "The queued job’s API configuration is unavailable",
     "batchPrompts": "Batch · {{promptCount}} prompts",
+    "deleteJob": "Delete queued job",
     "jobQueue": "Job queue",
     "moveDown": "Move job down",
     "moveUp": "Move job up",
