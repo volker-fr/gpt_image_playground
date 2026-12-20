@@ -293,11 +293,11 @@ async function removeTasks(taskIds: string[], updateState?: TaskDeletionStateUpd
       return patch
     })
   }
-  await persistTaskDeletionCleanup(deletedTasks.map((task) => task.id), {
+  const deletedTaskIds = deletedTasks.map((task) => task.id)
+  await recordSyncDeletion('tasks', deletedTaskIds, () => persistTaskDeletionCleanup(deletedTaskIds, {
     updatedTasks: [...updatedTasks.values()],
     updatedConversations: [...updatedConversations.values()],
-  })
-  if (deletedTasks.length) void recordSyncDeletion('tasks', deletedTasks.map((task) => task.id))
+  }))
   await deleteUnreferencedImageIds(deletedImageIds)
   return deletedTasks.length
 }

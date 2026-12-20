@@ -4,6 +4,7 @@ import type { AgentConversation, StoredImage, SyncConfig, TaskRecord } from '../
 import { DEFAULT_PARAMS } from '../types'
 import { normalizeAgentConversations } from '../lib/agentConversationState'
 import { cancelDataProgress, useDataProgress } from '../lib/dataProgress'
+import { commitTaskDeletion } from '../lib/db'
 import { setPresetConfig } from '../lib/presetConfig'
 import { ALL_FAVORITES_COLLECTION_ID } from '../lib/favoriteState'
 import { DEFAULT_SYNC_CONFIG, getSyncScopeKey } from '../lib/syncConfig'
@@ -75,6 +76,7 @@ vi.mock('../lib/imageCache', async (importOriginal) => {
 })
 
 import { cleanupUnusedCloudImages, clearCloudSyncData, syncCloudData } from './cloudSync'
+import { removeTask } from './taskDeletion'
 
 function createMemoryStorage(): SyncStorage & { files: Map<string, Uint8Array>; putCount: number } {
   const files = new Map<string, Uint8Array>()
@@ -248,6 +250,29 @@ describe('cloudSync end-to-end incremental sync', () => {
     const resB3 = await syncCloudData({ reason: 'manual', configOverride: TEST_SYNC_CONFIG, storageOverride: remote })
     expect(resB3.synced).toBe(true)
     expect((await remote.list('tasks/deltas')).length).toBe(deltasBefore)
+  })
+
+  it('persists the delete marker before removing a synced task from disk', async () => {
+    const remote = createMemoryStorage()
+    const task = makeTask('restart-delete', 'sunset', [])
+    mockDb.tasks.set(task.id, task)
+    useStore.setState({ tasks: [task] })
+    expect((await syncCloudData({ storageOverride: remote })).synced).toBe(true)
+
+    let stateAtDeletion: string | null = null
+    vi.mocked(commitTaskDeletion).mockImplementationOnce(async () => {
+      stateAtDeletion = mockDb.syncState
+      mockDb.tasks.delete(task.id)
+      return undefined
+    })
+    await removeTask(task)
+
+    // 窗口重启时只能恢复删除落盘时已经写入的同步状态。
+    mockDb.syncState = stateAtDeletion
+    expect((await syncCloudData({ reason: 'startup', storageOverride: remote })).synced).toBe(true)
+    const paths = await remote.list('tasks/deltas')
+    const deltas = paths.map((path) => gunzipJson<SyncDeltaFile>(remote.files.get(path)!))
+    expect(deltas.some((delta) => delta.changes.tasks[task.id]?.deleted)).toBe(true)
   })
 
   it('restores remote data after local clear without deleting cloud records', async () => {

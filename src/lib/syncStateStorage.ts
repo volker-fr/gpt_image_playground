@@ -276,9 +276,13 @@ export function saveLocalSyncState(state: LocalSyncState): Promise<void> {
 }
 
 /** 仅在用户显式执行删除操作时记录删除标记，绝不靠“本地缺少某条记录”反推删除 */
-export function recordSyncDeletion(entityType: SyncDeleteEntityType, ids: Iterable<string>): Promise<void> {
+export function recordSyncDeletion(
+  entityType: SyncDeleteEntityType,
+  ids: Iterable<string>,
+  persistLocalDeletion?: () => Promise<void>,
+): Promise<void> {
   const uniqueIds = Array.from(new Set(ids)).filter(Boolean)
-  if (!uniqueIds.length) return Promise.resolve()
+  if (!uniqueIds.length) return persistLocalDeletion?.() ?? Promise.resolve()
   return enqueueStateTask(async () => {
     try {
       const { raw } = await readRaw(true)
@@ -293,19 +297,22 @@ export function recordSyncDeletion(entityType: SyncDeleteEntityType, ids: Iterab
         nextMap[id] = hlc
         changed = true
       }
-      if (!changed) return
-      const nextState: LocalSyncState = {
-        ...current,
-        lastHlc: hlc,
-        pendingDeletes: {
-          ...current.pendingDeletes,
-          [entityType]: nextMap,
-        },
+      if (changed) {
+        const nextState: LocalSyncState = {
+          ...current,
+          lastHlc: hlc,
+          pendingDeletes: {
+            ...current.pendingDeletes,
+            [entityType]: nextMap,
+          },
+        }
+        await writeRaw(JSON.stringify(nextState))
       }
-      await writeRaw(JSON.stringify(nextState))
     } catch (err) {
       console.warn('保存删除标记失败', err)
     }
+    // 先保存删除标记，避免本地删除提交后关闭窗口导致下次同步丢失删除意图。
+    await persistLocalDeletion?.()
   })
 }
 

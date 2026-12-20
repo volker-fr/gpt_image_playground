@@ -636,6 +636,7 @@ describe('agent round deletion', () => {
     }))
 
     const deletion = deleteAgentRound(conversation.id, 'round-a')
+    await vi.waitFor(() => expect(releaseCommit).toBeDefined())
     useStore.setState((state) => ({
       agentConversations: state.agentConversations.map((item) => item.id === conversation.id
         ? {
