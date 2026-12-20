@@ -412,7 +412,7 @@ describe('cloudSync end-to-end incremental sync', () => {
     expect(useStore.getState().tasks.map((t) => t.id)).toEqual(['t1'])
   })
 
-  it('cleans up unused cloud images and clears all cloud data on demand without wiping local data', async () => {
+  it('cleans up unused cloud images and clears cloud data during generation without wiping local data', async () => {
     const remote = createMemoryStorage()
     const task1 = makeTask('t1', 'keep', ['img1'], 1_700_000_001_000)
     const task2 = makeTask('t2', 'drop', ['img2'], 1_700_000_002_000)
@@ -438,6 +438,12 @@ describe('cloudSync end-to-end incremental sync', () => {
     await remote.put(`blobs/aa/${'b'.repeat(64)}`, new Uint8Array([9]))
     await remote.put('blobs/.DS_Store', new Uint8Array([2]))
 
+    const running: TaskRecord = {
+      ...makeTask('running', 'in progress', []), status: 'running', inputImageIds: ['img1'], finishedAt: null, elapsed: null,
+    }
+    mockDb.tasks.set(running.id, running)
+    useStore.setState({ tasks: [running, task1] })
+
     const cleanupRes = await cleanupUnusedCloudImages({ configOverride: TEST_SYNC_CONFIG, storageOverride: remote })
     expect(cleanupRes.cleaned).toBe(true)
     expect(cleanupRes.deletedCount).toBe(2)
@@ -455,7 +461,8 @@ describe('cloudSync end-to-end incremental sync', () => {
       `blobs/aa/${'b'.repeat(64)}`,
       'tasks/budget.csv',
     ])
-    expect(useStore.getState().tasks.map((t) => t.id)).toEqual(['t1'])
+    expect(useStore.getState().tasks).toEqual([running, task1])
+    expect(mockDb.tasks.get(running.id)).toBe(running)
     expect(mockDb.images.has('img1')).toBe(true)
   })
 

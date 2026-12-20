@@ -108,7 +108,6 @@ async function runCloudSyncOperation<T>(opts: {
   storageOverride?: SyncStorage
   silent?: boolean
   progressTitle?: string
-  activeTaskMessage?: string
   emptyResult: T
   validateExtra?: (config: SyncConfig) => string | null
   run: (ctx: CloudSyncOperationContext) => Promise<T>
@@ -123,11 +122,6 @@ async function runCloudSyncOperation<T>(opts: {
     if (!opts.silent) state.showToast(translateSettingsMessage(configError), 'error')
     return opts.emptyResult
   }
-  if (opts.activeTaskMessage && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress, state.galleryQueue)) {
-    state.showToast(translateSettingsMessage(opts.activeTaskMessage), 'error')
-    return opts.emptyResult
-  }
-
   return runExclusiveDataOperation('sync', () => runWithCrossTabSyncLock(async () => {
     useSyncStatus.setState({ syncing: true })
     const signal = startDataProgress('sync', true, opts.progressTitle)
@@ -562,7 +556,6 @@ export async function cleanupUnusedCloudImages(
     configOverride: options.configOverride,
     storageOverride: options.storageOverride,
     progressTitle: '正在清理云端图片',
-    activeTaskMessage: '有任务正在进行，完成或停止后再清理云端图片',
     emptyResult: { cleaned: false, deletedCount: 0 },
     run: async ({ config, storage, concurrency, scopeKey, signal }) => {
       const loaded = await loadSyncStateForTarget(config, scopeKey)
@@ -706,7 +699,6 @@ export async function clearCloudSyncData(
     configOverride: options.configOverride,
     storageOverride: options.storageOverride,
     progressTitle: '正在清空云端数据',
-    activeTaskMessage: '有任务正在进行，完成或停止后再清空云端数据',
     emptyResult: { cleared: false, deletedFiles: 0 },
     run: async ({ storage, concurrency, scopeKey, signal }) => {
       const localSync = await loadLocalSyncState({ strict: true })
