@@ -246,6 +246,7 @@
     "followSystemSwitchesAutomaticallyWithYourDevice": "“Follow system” switches automatically with your device’s light or dark mode.",
     "fonts": "Fonts",
     "imagePreviewDetails": "Image preview details",
+    "galleryThumbnailBadges": "Gallery thumbnail badges",
     "interfaceFont": "Interface font",
     "interfaceLanguage": "Interface language",
     "language": "Language",
@@ -1781,6 +1782,7 @@
     "webDavConnectFailed": "Could not connect to the WebDAV server. The URL may be unreachable or the server may not allow cross-origin (CORS) requests. Public cloud WebDAV services usually do not support direct browser connections. Use the desktop client, a same-origin reverse proxy, or S3-compatible storage instead."
   },
   "taskCard": {
+    "generationTime": "Generation time",
     "annotatedEdit": "Annotated edit",
     "backgroundJobSaved": "Job saved",
     "generatedImagesCouldNotBeDownloaded": "Generated, images could not be downloaded",

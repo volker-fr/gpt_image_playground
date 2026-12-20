@@ -107,6 +107,11 @@ export default function TaskCard({
     }
   }, [nearViewport, task.outputImages])
 
+  const showCoverRatio = phase === 'done' && settings.showImagePreviewAspectRatio && Boolean(coverRatio)
+  const showCoverSize = phase === 'done' && settings.showImagePreviewResolution && Boolean(coverSize)
+  const showCoverDuration = phase !== 'done' || (settings.showImagePreviewDuration && task.elapsed != null)
+  const compactCoverBadges = showCoverRatio && showCoverSize && showCoverDuration
+  const coverBadgeClass = `scrim-chip py-0.5 ${compactCoverBadges ? 'px-1 text-[10px] font-medium tabular-nums' : 'px-1.5 text-[10px] sm:text-xs'}`
   const duration = (() => {
     let seconds: number
     if (active) {
@@ -286,22 +291,19 @@ export default function TaskCard({
           {task.status === 'done' && !thumbSrc && !outputWarning && (
             <ImageIcon className="w-8 h-8 text-fg-disabled" />
           )}
-          {/* 运行中显示耗时，完成后显示封面图比例与分辨率标签 */}
-          <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
-            {phase !== 'done' || !coverRatio || !coverSize ? (
-              <span className="scrim-chip flex items-center gap-1 text-[10px] sm:text-xs px-1.5 py-0.5 font-mono">
-                <HistoryIcon className="w-3 h-3" />
+          <div className={`absolute left-1.5 top-1.5 flex max-w-[calc(100%-0.75rem)] items-center whitespace-nowrap ${compactCoverBadges ? 'gap-0.5' : 'gap-1'}`}>
+            {showCoverRatio && (
+              <span className={`${coverBadgeClass} truncate ${compactCoverBadges ? '' : 'font-mono'}`}>{coverRatio}</span>
+            )}
+            {showCoverSize && (
+              <span className={`${coverBadgeClass} shrink-0 font-medium text-white/90`}>{coverSize}</span>
+            )}
+            {showCoverDuration && (
+              <span className={`${coverBadgeClass} flex shrink-0 items-center ${compactCoverBadges ? 'gap-0.5' : 'gap-1 font-mono'}`}>
+                <HistoryIcon aria-hidden="true" className="size-[1em]" />
+                <span className="sr-only">{t('taskCard.generationTime')}{' '}</span>
                 {duration}
               </span>
-            ) : (
-              <>
-                <span className="scrim-chip text-[10px] sm:text-xs px-1.5 py-0.5 font-mono">
-                  {coverRatio}
-                </span>
-                <span className="scrim-chip text-white/90 text-[10px] sm:text-xs px-1.5 py-0.5 font-medium">
-                  {coverSize}
-                </span>
-              </>
             )}
           </div>
         </div>

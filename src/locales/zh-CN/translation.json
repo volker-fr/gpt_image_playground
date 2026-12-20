@@ -242,6 +242,7 @@
     "followSystemSwitchesAutomaticallyWithYourDevice": "选择“跟随系统”时，随系统的浅色或深色设置自动切换。",
     "fonts": "字体",
     "imagePreviewDetails": "图片预览详情",
+    "galleryThumbnailBadges": "画廊缩略图标签",
     "interfaceFont": "界面字体",
     "interfaceLanguage": "界面语言",
     "language": "语言",
@@ -1732,6 +1733,7 @@
     "webDavConnectFailed": "无法连接到 WebDAV 服务器，可能是地址不可达或服务器未配置浏览器跨域（CORS）。公有网盘的 WebDAV 通常不支持网页端直连，建议使用桌面客户端、同域反向代理或改用 S3 兼容存储。"
   },
   "taskCard": {
+    "generationTime": "生成耗时",
     "annotatedEdit": "标注编辑",
     "backgroundJobSaved": "任务已保存",
     "generatedImagesCouldNotBeDownloaded": "已生成，图片未下载",

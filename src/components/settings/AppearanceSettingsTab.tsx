@@ -1,6 +1,7 @@
 import type { AppSettings, LanguageMode } from '../../types'
 import { t, useLanguage } from '../../lib/i18n'
 import Select from '../Select'
+import { Switch } from '../Switch'
 import FontSettingField from './FontSettingField'
 import { SETTING_SELECT_SM_CLASS, SETTING_SELECT_WRAPPER_CLASS, SettingRow } from './settingFields'
 
@@ -96,6 +97,26 @@ export default function AppearanceSettingsTab({ draft, commitSettings }: Appeara
             </div>
           )}
         />
+      </section>
+      <section className="space-y-4">
+        <h4 className="text-sm font-bold text-fg">{t('appearanceSettingsTab.galleryThumbnailBadges')}</h4>
+        {([
+          ['showImagePreviewAspectRatio', t('common.aspectRatio')],
+          ['showImagePreviewResolution', t('common.resolution')],
+          ['showImagePreviewDuration', t('taskCard.generationTime')],
+        ] as const).map(([key, label]) => (
+          <SettingRow
+            key={key}
+            label={label}
+            control={(
+              <Switch
+                checked={draft[key]}
+                onChange={(checked) => commitSettings({ ...draft, [key]: checked })}
+                label={label}
+              />
+            )}
+          />
+        ))}
       </section>
     </div>
   )

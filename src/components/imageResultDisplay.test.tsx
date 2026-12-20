@@ -68,7 +68,7 @@ afterEach(async () => {
     filterFavorite: false,
     activeFavoriteCollectionId: null,
     privacyMode: null,
-    settings: { ...s.settings, showTaskNavigationBar: true, skipImageDeletionConfirmation: false },
+    settings: { ...s.settings, showTaskNavigationBar: true, skipImageDeletionConfirmation: false, showImagePreviewAspectRatio: true, showImagePreviewResolution: true, showImagePreviewDuration: false },
   }))
 })
 
@@ -115,6 +115,36 @@ describe('图片结果参数', () => {
 
     const done = await renderImages({ asyncJob: job })
     expect(done.card.textContent).not.toContain('任务已保存')
+  })
+
+  it('画廊缩略图按偏好在同一行显示比例、分辨率和已记录的生成耗时', async () => {
+    const { card } = await renderImages({ elapsed: 42_000 })
+    const badges = (container: Element) => Array.from(
+      container.querySelector('img[data-image-id]')?.parentElement?.querySelectorAll('.scrim-chip') ?? [],
+      (badge) => badge.textContent,
+    )
+    const detail = el.querySelector('[data-testid="detail"]')!
+
+    expect(badges(card)).toEqual(['3:2', '2496×1664'])
+    expect(detail.textContent).toContain('00:42')
+    await act(async () => useStore.getState().setSettings({ showImagePreviewDuration: true }))
+
+    expect(badges(card)).toEqual(['3:2', '2496×1664', '生成耗时 00:42'])
+    expect(badges(detail)).toEqual(['3:2', '2496×1664'])
+    expect(detail.textContent).toContain('00:42')
+
+    await act(async () => useStore.getState().setSettings({ showImagePreviewAspectRatio: false }))
+    expect(badges(card)).toEqual(['2496×1664', '生成耗时 00:42'])
+
+    await act(async () => useStore.getState().setSettings({ showImagePreviewResolution: false }))
+    expect(badges(card)).toEqual(['生成耗时 00:42'])
+
+    await act(async () => useStore.getState().setSettings({ showImagePreviewDuration: false }))
+    expect(badges(card)).toEqual([])
+
+    await act(async () => useStore.getState().setSettings({ showImagePreviewDuration: true }))
+    const legacy = await renderImages({ elapsed: null })
+    expect(badges(legacy.card)).toEqual([])
   })
 
   it('localizes historical stock profile names in the card and detail', async () => {

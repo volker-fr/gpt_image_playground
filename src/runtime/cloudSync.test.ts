@@ -610,13 +610,13 @@ describe('cloudSync end-to-end incremental sync', () => {
     const path = (await remote.list('settings/deltas'))[0]
     const delta = gunzipJson<SyncDeltaFile>(remote.files.get(path)!)
     const prefs = delta.changes.settingsPrefs!
-    const { language, showTaskNavigationBar, showAllProfilesInModelList, skipImageDeletionConfirmation, imagePreviewDetails, ...legacy } = prefs.value!
+    const { language, showTaskNavigationBar, showAllProfilesInModelList, skipImageDeletionConfirmation, imagePreviewDetails, showImagePreviewAspectRatio, showImagePreviewResolution, showImagePreviewDuration, ...legacy } = prefs.value!
     remote.files.set(path, gzipJson({ ...delta, changes: { ...delta.changes, settingsPrefs: { ...prefs, value: legacy } } }))
     const state = await loadLocalSyncState()
     state.baseline.settingsPrefs = { hlc: prefs.hlc, hash: hashEntity(legacy) }
     await saveLocalSyncState(state)
 
-    const changed = { language: 'en', colorMode: 'dark', showTaskNavigationBar: false, showAllProfilesInModelList: true } as const
+    const changed = { language: 'en', colorMode: 'dark', showTaskNavigationBar: false, showAllProfilesInModelList: true, showImagePreviewAspectRatio: false, showImagePreviewDuration: true } as const
     useStore.setState({ settings: { ...DEFAULT_SETTINGS, ...changed } })
     await sync()
     const deviceA = mockDb.syncState

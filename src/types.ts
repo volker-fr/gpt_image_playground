@@ -257,6 +257,9 @@ export interface AppSettings {
   colorMode: ColorMode
   language: LanguageMode
   imagePreviewDetails: 'off' | 'prompt' | 'all'
+  showImagePreviewAspectRatio: boolean
+  showImagePreviewResolution: boolean
+  showImagePreviewDuration: boolean
   uiFont: FontMode
   /** uiFont 为 custom 时使用的本机字体名称 */
   uiFontName: string
