@@ -7,12 +7,35 @@
 - 本地及 Fork 的 `main` 只镜像 `upstream/main`。禁止将 `main` 用于开发、集成测试、构建或部署，也不要从它创建工作分支。
 - 每项功能、修复或文档变更使用独立 Git worktree。从 `upstream/main` 创建 `codex/` 分支，已有明确依赖时从对应的工作分支创建。示例：`git worktree add -b codex/<change> <worktree-path> upstream/main`。
 - 每个工作分支只保留一个小而独立的提交，便于日后从该分支提交小范围 PR。将范围不同的变更拆到不同分支。
-- `codex/dev-testing` 有专用 worktree，是集成、运行、构建、测试和部署使用的分支。将每个工作分支合并到 `codex/dev-testing`，并在该 worktree 中验证。不要将集成分支合回工作分支。
-- 每次合并到 `codex/dev-testing` 后，立即重新生成相同路径的归档。归档来自已提交的 Git 树，供本地部署和测试使用。
+- 用户已长期授权本仓库的本地提交。推送远端仍需明确授权。
+- `codex/dev-testing` 有专用 worktree，是集成、运行、构建、测试和部署使用的分支。集成每个工作分支时，在临时 worktree 中将其提交 `rebase --onto` 到 `codex/dev-testing` 的最新提交，再快进 `codex/dev-testing` 并在其专用 worktree 中验证。保留工作分支的原始历史。本地集成不创建合并提交或 PR。
+- 更新工作分支时使用 `git rebase`。经授权提交上游 PR 后，若需要代为合入，使用 GitHub 的 Rebase and merge。
+- 每次更新 `codex/dev-testing` 后，立即重新生成相同路径的归档。归档来自已提交的 Git 树，供本地部署和测试使用。
 
 ```sh
 git archive --format=tar.gz --output=/tmp/gpt-image-playground-dev-testing.tar.gz codex/dev-testing
 ```
+
+如需重建集成分支，先从最新的 `upstream/main` 创建候选分支，再按依赖顺序重放本次需要的工作分支。`replay` 的第一个参数是该变更前的提交，第二个参数是分支名。单提交分支可用 `<branch>^` 作为第一个参数。
+
+```sh
+git fetch upstream
+rebuild=$(mktemp -d /tmp/gpt-image-playground-dev-rebuild.XXXXXX)
+candidate="codex/dev-testing-rebuild-${rebuild##*.}"
+git worktree add -b "$candidate" "$rebuild" upstream/main
+
+replay() {
+  git -C "$rebuild" switch --detach "$2" &&
+    git -C "$rebuild" rebase --no-update-refs --onto "$candidate" "$1" &&
+    git -C "$rebuild" switch -C "$candidate" HEAD
+}
+
+# 按需增减分支，先重放依赖项。
+replay codex/sync-during-generation^ codex/sync-during-generation &&
+  replay codex/sync-delete-restart^ codex/sync-delete-restart
+```
+
+确认候选分支通过测试后，先保留旧的 `codex/dev-testing` 提交，再用候选分支替换集成分支并刷新归档。
 
 ## 项目概况
 
