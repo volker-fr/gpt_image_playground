@@ -240,6 +240,7 @@ export interface AppSettings {
   alwaysShowRetryButton: boolean
   /** 在任务详情和全屏预览底部显示跨任务切换条 */
   showTaskNavigationBar: boolean
+  skipImageDeletionConfirmation: boolean
   /** 在收藏夹页新建的任务自动加入当前收藏夹 */
   saveTasksToActiveFavoriteCollection: boolean
   retryMode: RetryMode

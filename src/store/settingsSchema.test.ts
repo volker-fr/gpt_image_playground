@@ -30,3 +30,10 @@ describe('settingsSchema', () => {
     expect(LOCAL_ONLY_SETTING_KEYS).not.toContain('showTaskNavigationBar')
   })
 })
+
+it('requires image deletion confirmation by default and syncs the opt-out', () => {
+  expect(DEFAULT_SETTINGS.skipImageDeletionConfirmation).toBe(false)
+  expect(normalizeSettings({ skipImageDeletionConfirmation: 'true' as unknown as boolean }).skipImageDeletionConfirmation).toBe(false)
+  expect(normalizeSettings({ skipImageDeletionConfirmation: true }).skipImageDeletionConfirmation).toBe(true)
+  expect(SYNC_PREFERENCE_SETTING_KEYS).toContain('skipImageDeletionConfirmation')
+})

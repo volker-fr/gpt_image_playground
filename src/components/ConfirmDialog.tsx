@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { createPortal } from 'react-dom'
 import { useDialogLayer } from '../hooks/useDialogLayer'
+import { getTopDialog } from '../lib/dialogLayers'
 import { Checkbox } from './Checkbox'
 import { CopyIcon, ExclamationIcon, InfoCircleIcon } from './icons'
 import { t, translateMessage, useLanguage } from '../lib/i18n'
@@ -51,6 +52,8 @@ export default function ConfirmDialog() {
   const [canConfirm, setCanConfirm] = useState(true)
   const [checkboxChecked, setCheckboxChecked] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const submittingRef = useRef(false)
+  const confirmButtonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const delay = confirmDialog?.minConfirmDelayMs ?? 0
@@ -69,7 +72,7 @@ export default function ConfirmDialog() {
   }, [confirmDialog])
 
   const handleClose = () => {
-    if (!canConfirm || isSubmitting) return
+    if (!canConfirm || submittingRef.current) return
     setConfirmDialog(null)
   }
 
@@ -79,6 +82,47 @@ export default function ConfirmDialog() {
   }
 
   const layer = useDialogLayer(handleClose, 'confirm-dialogs', Boolean(confirmDialog))
+  const handleConfirm = useCallback(() => {
+    if (!confirmDialog || !canConfirm || submittingRef.current || useStore.getState().confirmDialog !== confirmDialog) return
+    if (!confirmDialog.awaitAction) {
+      confirmDialog.action?.(checkboxChecked)
+      setConfirmDialog(null)
+      return
+    }
+
+    submittingRef.current = true
+    setIsSubmitting(true)
+    void (async () => {
+      try {
+        const shouldClose = await confirmDialog.action?.(checkboxChecked)
+        if (shouldClose !== false && useStore.getState().confirmDialog === confirmDialog) setConfirmDialog(null)
+      } finally {
+        submittingRef.current = false
+        setIsSubmitting(false)
+      }
+    })()
+  }, [canConfirm, checkboxChecked, confirmDialog, setConfirmDialog])
+
+  useEffect(() => {
+    if (!confirmDialog?.confirmOnEnter) return
+
+    const handleEnter = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.shiftKey ||
+        event.altKey || event.ctrlKey || event.metaKey || getTopDialog() !== layer) return
+      const target = event.target instanceof Element ? event.target : document.activeElement
+      const button = confirmButtonRef.current
+      if (!button || !target || !layer.contains(target)) return
+      const control = target.closest('button, input, textarea, select, a[href], [role="button"], [contenteditable]:not([contenteditable="false"])')
+      if (control && control !== button) return
+
+      event.preventDefault()
+      if (!event.repeat && !button.disabled) handleConfirm()
+    }
+
+    window.addEventListener('keydown', handleEnter)
+    return () => window.removeEventListener('keydown', handleEnter)
+  }, [confirmDialog?.confirmOnEnter, handleConfirm, layer])
+
   if (!confirmDialog) return null
   const confirmClassName = getActionButtonClass(confirmDialog.tone)
   const confirmText = confirmDialog.confirmText ?? (confirmDialog.tone === 'danger' ? t('confirmDialog.confirmDeletion') : t('common.confirm'))
@@ -158,23 +202,8 @@ export default function ConfirmDialog() {
               </button>
             )}
             <button
-              onClick={() => {
-                if (!canConfirm || isSubmitting) return
-                if (!confirmDialog.awaitAction) {
-                  confirmDialog.action?.(checkboxChecked)
-                  setConfirmDialog(null)
-                  return
-                }
-                setIsSubmitting(true)
-                void (async () => {
-                  try {
-                    const shouldClose = await confirmDialog.action?.(checkboxChecked)
-                    if (shouldClose !== false) setConfirmDialog(null)
-                  } finally {
-                    setIsSubmitting(false)
-                  }
-                })()
-              }}
+              ref={confirmButtonRef}
+              onClick={handleConfirm}
               disabled={!canConfirm || isSubmitting}
               className={`flex-1 px-3 py-2 rounded-xl text-sm font-medium leading-snug transition disabled:cursor-not-allowed disabled:opacity-60 ${confirmClassName}`}
             >

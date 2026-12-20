@@ -10,13 +10,17 @@ import { normalizeSettings } from '../store/settingsSchema'
 import { normalizeParamsForSettings } from '../domain/image'
 import { setLanguage } from '../lib/i18n'
 import { createPrivacyModeState } from '../lib/privacyMode'
+import { dbDefaults, dbMock, deferred } from '../test/storeTestHarness'
 import TaskCard from './TaskCard'
 import DetailModal from './DetailModal'
+import ConfirmDialog from './ConfirmDialog'
 import TaskGrid from './TaskGrid'
 import { AgentMessageItem } from './agent/AgentMessageItem'
 
 const imageSize = (id: string) => id === 'image-4k' ? { width: 3840, height: 2160 }
   : id === 'image-a' ? { width: 2496, height: 1664 } : { width: 1024, height: 1024 }
+
+vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
 
 vi.mock('../lib/imageCache', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/imageCache')>(),
@@ -55,6 +59,7 @@ afterEach(async () => {
     detailTaskId: null,
     detailTaskSource: null,
     detailTaskImageIndex: 0,
+    confirmDialog: null,
     lightboxImageId: null,
     lightboxImageList: [],
     lightboxContext: null,
@@ -63,7 +68,7 @@ afterEach(async () => {
     filterFavorite: false,
     activeFavoriteCollectionId: null,
     privacyMode: null,
-    settings: { ...s.settings, showTaskNavigationBar: true },
+    settings: { ...s.settings, showTaskNavigationBar: true, skipImageDeletionConfirmation: false },
   }))
 })
 
@@ -342,6 +347,137 @@ function makeAgentConversation(
 }
 
 describe('任务详情跨任务切换与入口上下文', () => {
+  it('确认删除结果后按图像顺序留在详情，导航隐藏时也能切到下一任务', async () => {
+    const appDialogs = document.createElement('div')
+    appDialogs.id = 'app-dialogs'
+    const confirmDialogs = document.createElement('div')
+    confirmDialogs.id = 'confirm-dialogs'
+    document.body.append(appDialogs, confirmDialogs)
+
+    const multi = makeTask('delete-multi', {
+      createdAt: 4000,
+      outputImages: ['one', 'two'],
+      outputErrors: [{ requestIndex: 1, error: '失败的结果' }],
+    })
+    const single = makeTask('delete-single', { createdAt: 2000, outputImages: ['three'] })
+    const final = makeTask('delete-final', { createdAt: 1000, outputImages: ['four'] })
+    useStore.setState((s) => ({
+      tasks: [multi, single, final],
+      detailTaskId: multi.id,
+      detailTaskSource: { type: 'gallery' },
+      settings: { ...s.settings, showTaskNavigationBar: false },
+    }))
+    await act(async () => root.render(<><DetailModal /><ConfirmDialog /></>))
+    expect(appDialogs.querySelector('nav')).toBeNull()
+    const selectedImage = () => appDialogs.querySelector('img[data-image-id]')?.getAttribute('data-image-id')
+    const confirm = () => Array.from(confirmDialogs.querySelectorAll('button')).find((button) => button.textContent === '确认删除')!
+    const pressDelete = (key = 'Delete') => window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+
+    await act(async () => appDialogs.querySelector<HTMLButtonElement>('[aria-label="删除结果"]')!.click())
+    expect(confirm()).toBeDefined()
+    await act(async () => pressDelete('#'))
+    expect(selectedImage()).toBe('one')
+
+    await act(async () => confirm().click())
+    expect(selectedImage()).toBe('two')
+    expect(useStore.getState().detailTaskId).toBe(multi.id)
+    expect(confirm()).toBeUndefined()
+
+    await act(async () => pressDelete('#'))
+    expect(selectedImage()).toBe('two')
+    expect(confirm()).toBeDefined()
+    await act(async () => pressDelete('Enter'))
+    expect(selectedImage()).toBe('three')
+    expect(useStore.getState().tasks.find((item) => item.id === multi.id)?.outputErrors?.[0].error).toBe('失败的结果')
+
+    const footerTrash = Array.from(appDialogs.querySelectorAll('button')).find((button) => button.textContent === '删除任务')!
+    await act(async () => footerTrash.click())
+    expect(selectedImage()).toBe('three')
+    const pendingDelete = deferred<void>()
+    dbMock.commitTaskDeletion.mockImplementationOnce(async (...args) => {
+      await pendingDelete.promise
+      return dbDefaults.commitTaskDeletion(...args)
+    })
+    const panel = appDialogs.querySelector('.modal-panel')
+    await act(async () => confirm().click())
+    expect(useStore.getState().tasks.some((item) => item.id === single.id)).toBe(false)
+    expect(appDialogs.querySelector('.modal-panel')).toBe(panel)
+    expect(selectedImage()).toBe('three')
+
+    await act(async () => pendingDelete.resolve())
+    expect(appDialogs.querySelector('.modal-panel')).toBe(panel)
+    expect(selectedImage()).toBe('four')
+    expect(useStore.getState().tasks.some((item) => item.id === single.id)).toBe(false)
+
+    await act(async () => pressDelete())
+    expect(confirm()).toBeDefined()
+    await act(async () => pressDelete('Enter'))
+    expect(useStore.getState().detailTaskId).toBeNull()
+    expect(useStore.getState().tasks.map((item) => item.id)).toEqual([multi.id])
+  })
+
+  it('跳过确认时即时删除单张生成图，整项任务与失败结果仍要求确认', async () => {
+    const confirmDialogs = document.createElement('div')
+    confirmDialogs.id = 'confirm-dialogs'
+    document.body.appendChild(confirmDialogs)
+    const multi = makeTask('delete-multi', {
+      outputImages: ['one', 'two'],
+      outputErrors: [{ requestIndex: 0, error: '失败的结果' }],
+    })
+    useStore.setState((s) => ({
+      tasks: [multi],
+      detailTaskId: multi.id,
+      settings: { ...s.settings, skipImageDeletionConfirmation: true },
+    }))
+    await act(async () => root.render(<><DetailModal /><ConfirmDialog /></>))
+    const resultTrash = () => el.querySelector<HTMLButtonElement>('[aria-label="删除结果"]')!
+    const taskTrash = () => Array.from(el.querySelectorAll('button')).find((button) => button.textContent === '删除任务')!
+    const confirm = () => Array.from(confirmDialogs.querySelectorAll('button')).find((button) => button.textContent === '确认删除')
+    await act(async () => resultTrash().click())
+    expect(confirm()).toBeDefined()
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+    expect(confirm()).toBeDefined()
+    await act(async () => confirm()!.click())
+
+    await act(async () => taskTrash().click())
+    expect(confirm()).toBeDefined()
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    await act(async () => useStore.getState().setDetailTaskId(multi.id))
+
+    await act(async () => resultTrash().click())
+    expect(confirm()).toBeUndefined()
+    expect(useStore.getState().tasks[0].outputImages).toEqual(['two'])
+    await act(async () => taskTrash().click())
+    expect(confirm()).toBeUndefined()
+    expect(useStore.getState().tasks).toEqual([])
+  })
+
+  it('按键删除等待时保留用户在详情中主动切换的结果', async () => {
+    const multi = makeTask('delete-pending', { outputImages: ['one', 'two', 'three'] })
+    useStore.setState((s) => ({
+      tasks: [multi],
+      detailTaskId: multi.id,
+      settings: { ...s.settings, skipImageDeletionConfirmation: true },
+    }))
+    await act(async () => root.render(<DetailModal />))
+    const pendingDelete = deferred<undefined>()
+    dbMock.deleteImage.mockImplementationOnce(() => pendingDelete.promise)
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }))
+    })
+    const selectedImage = () => el.querySelector('img[data-image-id]')?.getAttribute('data-image-id')
+    expect(selectedImage()).toBe('one')
+    expect(el.querySelector<HTMLButtonElement>('[aria-label="删除结果"]')?.disabled).toBe(true)
+    expect(Array.from(el.querySelectorAll('button')).find((button) => button.textContent === '删除任务')?.disabled).toBe(true)
+
+    await act(async () => el.querySelector<HTMLButtonElement>('button.absolute.left-2')!.click())
+    expect(selectedImage()).toBe('three')
+    await act(async () => pendingDelete.resolve(undefined))
+    expect(selectedImage()).toBe('three')
+    expect(useStore.getState().detailTaskImageIndex).toBe(1)
+    expect(useStore.getState().tasks[0].outputImages).toEqual(['two', 'three'])
+  })
+
   it('画廊入口按筛选、搜索和隐私顺序遍历任务（含失败和多图任务），保留独立组内翻页并支持按钮与键盘循环切换', async () => {
     const appDialogs = document.createElement('div')
     appDialogs.id = 'app-dialogs'

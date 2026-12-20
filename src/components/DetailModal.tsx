@@ -1,10 +1,12 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import type { TaskRecord } from '../types'
 import { usesResponsesApi } from '../domain/image/modelCatalog'
 import { useStore, reuseConfig, editOutputs, removeTask, showCodexCliPrompt, getCodexCliPromptKey } from '../store'
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { useImageNavigationKeys } from '../hooks/useImageNavigationKeys'
 import { useTaskNavigation } from '../hooks/useTaskNavigation'
+import { useTaskOutputDeletion } from '../hooks/useTaskOutputDeletion'
 import { useTooltip } from '../hooks/useTooltip'
 import { ActualValueBadge } from '../lib/paramDisplay'
 import { copyImageSourceToClipboard, copyTextToClipboard, getClipboardFailureMessage } from '../lib/clipboard'
@@ -47,6 +49,7 @@ export default function DetailModal() {
   const settings = useStore((s) => s.settings)
   const dismissedCodexCliPrompts = useStore((s) => s.dismissedCodexCliPrompts)
 
+  const [pendingTask, setPendingTask] = useState<TaskRecord | null>(null)
   const [now, setNow] = useState(Date.now())
   const [showRawUrlsModal, setShowRawUrlsModal] = useState(false)
   const [showRawResponseModal, setShowRawResponseModal] = useState(false)
@@ -57,8 +60,8 @@ export default function DetailModal() {
   const copyImageIdTooltip = useTooltip()
 
   const task = useMemo(
-    () => tasks.find((t) => t.id === detailTaskId) ?? null,
-    [tasks, detailTaskId],
+    () => pendingTask?.id === detailTaskId ? pendingTask : tasks.find((t) => t.id === detailTaskId) ?? null,
+    [tasks, detailTaskId, pendingTask],
   )
   const phase = task && getTaskLifecycle(task)
   const active = phase === 'running' || phase === 'recovering'
@@ -92,6 +95,13 @@ export default function DetailModal() {
   const nav = useTaskNavigation({
     active: Boolean(task) && !lightboxOpen,
     currentTaskId: detailTaskId,
+    includeTasksWhenHidden: true,
+  })
+  const requestDeleteOutput = useTaskOutputDeletion({
+    taskId: lightboxOpen ? null : detailTaskId,
+    taskOrder: nav.tasks,
+    layer: hasDialogRoot ? layer : null,
+    setPendingTask,
   })
   useImageNavigationKeys(
     Boolean(task) && !lightboxOpen && !editTreeModalOpen && nav.enabled,
@@ -100,6 +110,7 @@ export default function DetailModal() {
   )
 
   useEffect(() => {
+    setPendingTask((pending) => pending?.id === detailTaskId ? pending : null)
     setShowRawUrlsModal(false)
     setShowRawResponseModal(false)
     setShowEditTreeModal(false)
@@ -126,6 +137,7 @@ export default function DetailModal() {
 
   if (!task || phase === null) return null
 
+  const outputDeletionPending = pendingTask?.id === task.id
   const isAgentTask = task.sourceMode === 'agent' || Boolean(task.agentConversationId || task.agentRoundId)
   const showPendingPrompt = isAgentTaskPromptPending(task)
   const isAgentEditTool = task.status === 'done' && String(task.agentToolAction ?? '').toLowerCase() === 'edit'
@@ -169,6 +181,11 @@ export default function DetailModal() {
   }
 
   const handleDelete = () => {
+    const onlySavedResult = task.status === 'done' && outputSlots.length === 1 && currentOutputSlot?.imageId
+    if (onlySavedResult) {
+      requestDeleteOutput()
+      return
+    }
     setDetailTaskId(null)
     setConfirmDialog({
       title: t('common.deleteTask'),
@@ -257,6 +274,7 @@ export default function DetailModal() {
             duration={duration}
             rawImageUrls={rawImageUrls}
             onOpenOutput={openOutputImage}
+            onDeleteOutput={outputDeletionPending ? undefined : () => requestDeleteOutput()}
             onShowUrls={() => setShowRawUrlsModal(true)}
             onShowResponse={() => setShowRawResponseModal(true)}
           />
@@ -460,7 +478,8 @@ export default function DetailModal() {
               </button>
               <button
                 onClick={handleDelete}
-                className={`${privacyMode ? 'col-span-4 md:col-span-4' : 'col-span-3 md:col-span-3'} sm:flex-auto lg:flex-auto flex items-center justify-center gap-1.5 lg:gap-1 px-3 lg:px-2.5 py-2 rounded-xl bg-tint-red text-tone-red hover:bg-tint-red-strong transition text-sm lg:text-[13px] font-medium whitespace-nowrap`}
+                disabled={outputDeletionPending}
+                className={`${privacyMode ? 'col-span-4 md:col-span-4' : 'col-span-3 md:col-span-3'} sm:flex-auto lg:flex-auto flex items-center justify-center gap-1.5 lg:gap-1 px-3 lg:px-2.5 py-2 rounded-xl bg-tint-red text-tone-red hover:bg-tint-red-strong disabled:opacity-50 transition text-sm lg:text-[13px] font-medium whitespace-nowrap`}
               >
                 <TrashIcon className="w-4 h-4 flex-shrink-0" />
                 {t('common.deleteTask')}

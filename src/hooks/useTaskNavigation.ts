@@ -12,6 +12,7 @@ export interface UseTaskNavigationOptions {
   active: boolean
   currentTaskId: string | null
   onlyWithImages?: boolean
+  includeTasksWhenHidden?: boolean
   onSelectTask?: (task: TaskRecord) => void
 }
 
@@ -19,13 +20,14 @@ export function useTaskNavigation({
   active,
   currentTaskId,
   onlyWithImages = false,
+  includeTasksWhenHidden = false,
   onSelectTask,
 }: UseTaskNavigationOptions) {
   const showTaskNavigationBar = useStore((s) => s.settings.showTaskNavigationBar)
   const detailTaskSource = useStore((s) => s.detailTaskSource)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
 
-  const navActive = Boolean(active && showTaskNavigationBar && detailTaskSource)
+  const navActive = Boolean(active && detailTaskSource && (showTaskNavigationBar || includeTasksWhenHidden))
   const galleryTasks = useFilteredGalleryTasks(navActive && detailTaskSource?.type === 'gallery')
 
   const agentRoundActive = navActive && detailTaskSource?.type === 'agent-round'
@@ -67,7 +69,7 @@ export function useTaskNavigation({
   )
 
   const currentIndex = currentTaskId ? tasks.findIndex((item) => item.id === currentTaskId) : -1
-  const enabled = Boolean(navActive && tasks.length > 1 && currentIndex >= 0)
+  const enabled = Boolean(navActive && showTaskNavigationBar && tasks.length > 1 && currentIndex >= 0)
 
   const navigate = useCallback((step: -1 | 1) => {
     if (!enabled || !detailTaskSource) return

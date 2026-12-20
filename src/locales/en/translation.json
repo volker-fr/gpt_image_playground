@@ -845,6 +845,8 @@
     "showRetryOnSuccessfulTasks": "Show Retry on successful tasks",
     "showTaskNavigationBar": "Show task switcher bar",
     "showTaskNavigationBarDescription": "Show a switcher bar at the bottom of task details and full-screen previews. Use the left and right arrow keys to switch tasks in details, or Ctrl / Shift with arrow keys in full-screen preview. In Agent mode, switching stays within the same turn.",
+    "skipImageDeletionConfirmation": "Skip image deletion confirmation",
+    "skipImageDeletionConfirmationDescription": "Delete generated images immediately from task details and full-screen previews when using the trash button or a keyboard shortcut.",
     "showTheRetryButtonOnTaskCards": "Show the Retry button on task cards even after successful generation.",
     "submitMultiplePromptsInABatch": "Submit multiple prompts in a batch",
     "submitTasksWith": "Submit tasks with",

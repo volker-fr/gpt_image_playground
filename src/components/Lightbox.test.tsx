@@ -4,6 +4,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
+
 vi.mock('../lib/imageCache', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/imageCache')>()
   return {
@@ -17,7 +19,8 @@ import { useStore } from '../store'
 import { useGlobalClickSuppression } from '../lib/clickSuppression'
 import { cacheImage, deleteCachedImage, ensureImageCached } from '../lib/imageCache'
 import { normalizeSettings } from '../store/settingsSchema'
-import { agentConversation, deferred, task } from '../test/storeTestHarness'
+import { agentConversation, dbMock, deferred, task } from '../test/storeTestHarness'
+import ConfirmDialog from './ConfirmDialog'
 import DetailModal from './DetailModal'
 import Lightbox from './Lightbox'
 import ImageContextMenu from './ImageContextMenu'
@@ -327,6 +330,7 @@ describe('Lightbox 跨任务与组内导航', () => {
   let root: Root
   let appLayer: HTMLDivElement
   let container: HTMLDivElement
+  let confirmDialogs: HTMLDivElement
   const sampleUrl = 'data:image/png;base64,aW1hZ2U='
 
   beforeEach(() => {
@@ -340,7 +344,7 @@ describe('Lightbox 跨任务与组内导航', () => {
 
     const baseSettings = useStore.getState().settings
     useStore.setState({
-      settings: { ...baseSettings, showTaskNavigationBar: true },
+      settings: { ...baseSettings, showTaskNavigationBar: true, skipImageDeletionConfirmation: false },
       tasks: [],
       agentConversations: [],
       searchQuery: '',
@@ -350,6 +354,7 @@ describe('Lightbox 跨任务与组内导航', () => {
       detailTaskId: null,
       detailTaskSource: null,
       detailTaskImageIndex: 0,
+      confirmDialog: null,
       lightboxImageId: null,
       lightboxImageList: [],
       lightboxCommentPrompt: null,
@@ -361,25 +366,29 @@ describe('Lightbox 跨任务与组内导航', () => {
     appLayer.id = 'app-layer'
     container = document.createElement('div')
     appLayer.appendChild(container)
-    document.body.appendChild(appLayer)
+    confirmDialogs = document.createElement('div')
+    confirmDialogs.id = 'confirm-dialogs'
+    document.body.append(appLayer, confirmDialogs)
 
     root = createRoot(container)
-    act(() => root.render(<TestHost />))
+    act(() => root.render(<><TestHost /><ConfirmDialog /></>))
   })
 
   afterEach(() => {
     act(() => root.unmount())
     appLayer.remove()
+    confirmDialogs.remove()
+    document.getElementById('app-dialogs')?.remove()
     const baseSettings = useStore.getState().settings
     useStore.setState({
-      settings: { ...baseSettings, showTaskNavigationBar: true },
+      settings: { ...baseSettings, showTaskNavigationBar: true, skipImageDeletionConfirmation: false },
       tasks: [],
       inputImages: [],
-      confirmDialog: null,
       agentConversations: [],
       detailTaskId: null,
       detailTaskSource: null,
       detailTaskImageIndex: 0,
+      confirmDialog: null,
       lightboxImageId: null,
       lightboxImageList: [],
       lightboxContext: null,
@@ -423,6 +432,146 @@ describe('Lightbox 跨任务与组内导航', () => {
     })
     return { multiTask, failedTask, singleTask }
   }
+
+  function pressDelete(target: EventTarget = window, options?: KeyboardEventInit) {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: '#', shiftKey: true, bubbles: true, cancelable: true, ...options }))
+  }
+
+  it('缩放时用 # 或 Delete 请求删除，可取消或按 Enter 确认', async () => {
+    const appDialogs = document.createElement('div')
+    appDialogs.id = 'app-dialogs'
+    document.body.appendChild(appDialogs)
+    const { multiTask, singleTask } = setupGalleryTasks()
+    const lightbox = appDialogs.querySelector('[data-lightbox-root]')!
+    expect(lightbox).not.toBeNull()
+    expect(document.activeElement?.contains(lightbox)).toBe(true)
+    act(() => {
+      vi.advanceTimersByTime(400)
+      lightbox.querySelector('img')!.dispatchEvent(new MouseEvent('dblclick', {
+        bubbles: true, cancelable: true, clientX: 100, clientY: 100,
+      }))
+    })
+    expect(lightbox.textContent).toContain('300%')
+
+    await act(async () => pressDelete(window, { key: 'Delete', shiftKey: true }))
+    expect(confirmDialogs.querySelector('[role="dialog"]')).toBeNull()
+
+    await act(async () => pressDelete())
+    expect(confirmDialogs.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+    await act(async () => pressDelete(window, { key: 'Enter', shiftKey: false, repeat: true }))
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+    await act(async () => pressDelete(window, { key: 'Escape', shiftKey: false }))
+    expect(confirmDialogs.querySelector('[role="dialog"]')).toBeNull()
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+
+    await act(async () => pressDelete(window, { key: 'Delete', shiftKey: false }))
+    expect(confirmDialogs.querySelector('[role="dialog"]')).not.toBeNull()
+    await act(async () => pressDelete(window, { key: 'Enter', shiftKey: false }))
+    expect(confirmDialogs.querySelector('[role="dialog"]')).toBeNull()
+    expect(appDialogs.querySelector('[data-lightbox-root]')).toBe(lightbox)
+    expect(useStore.getState()).toMatchObject({
+      lightboxImageId: 'img-1b',
+      lightboxImageList: ['img-1b'],
+      detailTaskId: multiTask.id,
+      detailTaskImageIndex: 1,
+    })
+
+    await act(async () => pressDelete())
+    await act(async () => pressDelete(window, { key: 'Enter', shiftKey: false }))
+    expect(appDialogs.querySelector('[data-lightbox-root]')).toBe(lightbox)
+    expect(useStore.getState()).toMatchObject({
+      lightboxImageId: 'img-2a',
+      detailTaskId: singleTask.id,
+      detailTaskImageIndex: 0,
+    })
+    expect(useStore.getState().tasks.find((item) => item.id === multiTask.id)).toMatchObject({
+      outputImages: [],
+      status: 'error',
+      outputErrors: multiTask.outputErrors,
+    })
+
+    await act(async () => pressDelete())
+    await act(async () => pressDelete(window, { key: 'Enter', shiftKey: false }))
+    expect(appDialogs.querySelector('[data-lightbox-root]')).toBeNull()
+    expect(useStore.getState().detailTaskId).toBeNull()
+    expect(useStore.getState().tasks.some((item) => item.id === singleTask.id)).toBe(false)
+  })
+
+  it('隐藏跨任务浮条时，删除组内最后一张图仍先前往下一任务', async () => {
+    const { multiTask } = setupGalleryTasks()
+    act(() => {
+      useStore.getState().setSettings({ showTaskNavigationBar: false, skipImageDeletionConfirmation: true })
+      container.querySelector<HTMLButtonElement>('button[aria-label="下一张图片"]')!.click()
+    })
+    expect(container.querySelector('nav[aria-label="跨任务切换"]')).toBeNull()
+
+    await act(async () => pressDelete())
+    expect(confirmDialogs.querySelector('[role="dialog"]')).toBeNull()
+    expect(useStore.getState().lightboxImageId).toBe('img-2a')
+    expect(useStore.getState().tasks.find((item) => item.id === multiTask.id)?.outputImages).toEqual(['img-1a'])
+
+    await act(async () => pressDelete())
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+  })
+
+  it('删除等待期间忽略新的按键，删除后忽略按住 # 触发的重复事件', async () => {
+    setupGalleryTasks()
+    act(() => useStore.getState().setSettings({ skipImageDeletionConfirmation: true }))
+    const pendingDelete = deferred<undefined>()
+    dbMock.deleteImage.mockImplementationOnce(() => pendingDelete.promise)
+
+    await act(async () => {
+      pressDelete()
+      pressDelete()
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+    expect(useStore.getState().tasks[0].outputImages).toEqual(['img-1b'])
+
+    await act(async () => pendingDelete.resolve(undefined))
+    await act(async () => pressDelete(window, { repeat: true }))
+    expect(useStore.getState().lightboxImageId).toBe('img-1b')
+    expect(useStore.getState().tasks[0].outputImages).toEqual(['img-1b'])
+  })
+
+  it('编辑内容、顶层弹窗与参考图预览中不触发 # 删除', async () => {
+    const { multiTask } = setupGalleryTasks()
+    const editor = document.createElement('div')
+    editor.setAttribute('contenteditable', 'plaintext-only')
+    container.appendChild(editor)
+    await act(async () => pressDelete(editor))
+    editor.remove()
+
+    const topDialog = document.createElement('div')
+    confirmDialogs.appendChild(topDialog)
+    await act(async () => pressDelete())
+    topDialog.remove()
+
+    for (const context of [{ type: 'input' }, { type: 'history' }] as const) {
+      await act(async () => {
+        useStore.getState().setLightboxImageId('img-1a', multiTask.outputImages, null, {}, context)
+        pressDelete()
+      })
+    }
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+    expect(useStore.getState().tasks[0]).toBe(multiTask)
+  })
+
+  it('选中的结果在确认前变化时，不会删除任何图片', async () => {
+    const { multiTask } = setupGalleryTasks()
+    await act(async () => pressDelete())
+    expect(confirmDialogs.querySelector('[role="dialog"]')).not.toBeNull()
+    act(() => {
+      const state = useStore.getState()
+      state.setDetailTaskImageIndex(2)
+      state.setLightboxImageId('img-1b', multiTask.outputImages, null, {}, state.lightboxContext)
+    })
+
+    await act(async () => pressDelete(window, { key: 'Enter', shiftKey: false }))
+    expect(confirmDialogs.querySelector('[role="dialog"]')).toBeNull()
+    expect(useStore.getState().lightboxImageId).toBe('img-1b')
+    expect(useStore.getState().tasks[0].outputImages).toEqual(['img-1a', 'img-1b'])
+  })
 
   it('画廊多任务全屏按当前任务图数显隐组内计数，底部浮条只计入有图任务并跳过失败任务', () => {
     setupGalleryTasks()

@@ -7,6 +7,7 @@ import { useDialogLayer } from '../hooks/useDialogLayer'
 import { useImageNavigationKeys } from '../hooks/useImageNavigationKeys'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
 import { useTaskNavigation } from '../hooks/useTaskNavigation'
+import { useTaskOutputDeletion } from '../hooks/useTaskOutputDeletion'
 import { createMaskPreviewDataUrl } from '../lib/canvasImage'
 import { suppressGlobalClicks } from '../lib/clickSuppression'
 import { ensureImageCached, getCachedImage } from '../lib/imageCache'
@@ -73,6 +74,7 @@ export default function Lightbox() {
 
   const close = useCallback(() => setLightboxImageId(null), [setLightboxImageId])
   const layer = useDialogLayer(close, 'app-dialogs', hasDialogLayer)
+  const navLayer = hasDialogLayer ? layer : null
   useCloseOnEscape(Boolean(lightboxImageId) && !hasDialogLayer, close)
   usePreventBackgroundScroll(Boolean(lightboxImageId) && !hasDialogLayer)
 
@@ -207,11 +209,14 @@ export default function Lightbox() {
     active: Boolean(lightboxImageId && taskOutputTaskId),
     currentTaskId: taskOutputTaskId,
     onlyWithImages: true,
+    includeTasksWhenHidden: true,
     onSelectTask: handleSelectTask,
   })
   const navigateTask = taskNav.navigate
   const goPrevTask = useCallback(() => navigateTask(-1), [navigateTask])
   const goNextTask = useCallback(() => navigateTask(1), [navigateTask])
+
+  useTaskOutputDeletion({ taskId: taskOutputTaskId, taskOrder: taskNav.tasks, layer: navLayer, fullscreen: true })
 
   const isInputImage = lightboxContext?.type === 'input' && Boolean(lightboxImageId && inputImages.some((image) => image.id === lightboxImageId))
 
@@ -323,7 +328,6 @@ export default function Lightbox() {
     })
   }, [close, isInputImage, lightboxImageId, maskDraft, maskDisabledReason, setConfirmDialog, setMaskEditorImageId, setSettings, setSketchBoard, settings.referenceImageEditAction, showToast, src])
 
-  const navLayer = hasDialogLayer ? layer : null
   useImageNavigationKeys(Boolean(lightboxImageId) && showNav, navigateImage, { layer: navLayer, mode: 'plain-horizontal' })
   useImageNavigationKeys(Boolean(lightboxImageId) && taskNav.enabled, taskNav.navigate, { layer: navLayer, mode: 'modified-all' })
 

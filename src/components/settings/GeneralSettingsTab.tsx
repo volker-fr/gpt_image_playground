@@ -277,6 +277,17 @@ export default function GeneralSettingsTab({
           description={t('generalSettingsTab.showTaskNavigationBarDescription')}
         />
         <SettingRow
+          label={t('generalSettingsTab.skipImageDeletionConfirmation')}
+          control={(
+            <Switch
+              checked={draft.skipImageDeletionConfirmation}
+              onChange={(checked) => commitSettings({ ...draft, skipImageDeletionConfirmation: checked })}
+              label={t('generalSettingsTab.skipImageDeletionConfirmation')}
+            />
+          )}
+          description={t('generalSettingsTab.skipImageDeletionConfirmationDescription')}
+        />
+        <SettingRow
           label={t('generalSettingsTab.addImageGenerationInstructions')}
           control={(
             <Switch

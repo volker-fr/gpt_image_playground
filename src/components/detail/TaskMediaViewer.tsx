@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { TaskRecord } from '../../types'
-import { removeTaskOutput, useStore } from '../../store'
+import { useStore } from '../../store'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import { downloadImageEntriesAsZip, downloadImageIds, getDownloadErrorMessage, getImageZipEntries, notifyDownloadResult } from '../../lib/downloadImages'
 import type { getTaskLifecycle, getTaskOutputSlots } from '../../lib/taskState'
@@ -41,6 +41,7 @@ interface TaskMediaViewerProps extends PaginationProps {
   duration: string | null
   rawImageUrls: string[]
   onOpenOutput: () => void
+  onDeleteOutput?: () => void
   onShowUrls: () => void
   onShowResponse: () => void
 }
@@ -170,11 +171,10 @@ export function TaskImageStage({
 
 export default function TaskMediaViewer({
   task, phase, outputSlots, imageIndex, setImageIndex, previewSrc, imageRatio,
-  imageSize, duration, rawImageUrls, onOpenOutput, onShowUrls, onShowResponse,
+  imageSize, duration, rawImageUrls, onOpenOutput, onDeleteOutput, onShowUrls, onShowResponse,
 }: TaskMediaViewerProps) {
   useLanguage()
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
-  const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
   const zipDownloadRoutes = useStore((s) => s.settings.zipDownloadRoutes)
   const streamPreviewSrc = useStore((s) => s.streamPreviews[task.id])
@@ -272,16 +272,8 @@ export default function TaskMediaViewer({
         <TooltipButton
           tooltip={t('taskMediaViewer.deleteResult')}
           wrapperClassName="relative group flex"
-          onClick={() => {
-            setConfirmDialog({
-              title: t('taskMediaViewer.deleteResult'),
-              message: t('taskMediaViewer.deleteThisResult'),
-              tone: 'danger',
-              awaitAction: true,
-              busyText: t('taskMediaViewer.deleting'),
-              action: () => removeTaskOutput(task.id, currentOutputSlot),
-            })
-          }}
+          disabled={!onDeleteOutput}
+          onClick={onDeleteOutput}
           className="scrim-btn px-1.5 py-0.5 hover:text-red-400 transition-colors"
         >
           <TrashIcon className="h-4 w-4" />
