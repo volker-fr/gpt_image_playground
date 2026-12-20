@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef, useCallback, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { ImageComment, TaskRecord } from '../types'
 import { createInputImageFromFile, deleteImageIfUnreferenced, useStore } from '../store'
@@ -17,11 +17,13 @@ import { getInputImageProfile, getImageEditSupport } from '../domain/image'
 import { CommentPin } from './CommentMarks'
 import MarkupOverlay from './input/markupOverlay'
 import TaskNavigationBar from './TaskNavigationBar'
-import { CloseIcon, EditIcon, ExclamationIcon, RefreshIcon, SpinnerIcon } from './icons'
+import LightboxDetails from './detail/LightboxDetails'
+import LightboxToolbar from './detail/LightboxToolbar'
+import { CloseIcon, EditIcon, ExclamationIcon, InfoCircleIcon, RefreshIcon, SpinnerIcon } from './icons'
 import { t, translateError, useLanguage } from '../lib/i18n'
 
 const MIN_SCALE = 1
-const MAX_SCALE = 10
+const ZOOM_STEP = 1.15
 const SWIPE_INTENT_THRESHOLD = 10
 const SWIPE_ACTION_THRESHOLD = 40
 const DOUBLE_TAP_DELAY = 350
@@ -32,6 +34,10 @@ type TouchIntent = 'none' | 'horizontal-swipe' | 'vertical-move' | 'zoom-pan' | 
 
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v))
+}
+
+function isLightboxControl(target: EventTarget | null) {
+  return target instanceof Element && Boolean(target.closest('button, [data-lightbox-control]'))
 }
 
 export default function Lightbox() {
@@ -54,6 +60,7 @@ export default function Lightbox() {
   const settings = useStore((s) => s.settings)
   const setSettings = useStore((s) => s.setSettings)
   const showToast = useStore((s) => s.showToast)
+  const detailsRef = useRef<HTMLElement>(null)
   const replaceFileInputRef = useRef<HTMLInputElement>(null)
   const replaceImageTargetRef = useRef<string | null>(null)
 
@@ -68,6 +75,8 @@ export default function Lightbox() {
       : getCachedImage(lightboxImageId)
   const isTaskOutput = lightboxContext?.type === 'task-output'
   const taskOutputTaskId = isTaskOutput ? lightboxContext.taskId : null
+  const detailsTask = useStore((s) => settings.imagePreviewDetails !== 'off' && taskOutputTaskId
+    ? s.tasks.find((task) => task.id === taskOutputTaskId) : undefined)
 
   const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
   const hasDialogLayer = Boolean(lightboxImageId) && hasDialogRoot
@@ -76,7 +85,7 @@ export default function Lightbox() {
   const layer = useDialogLayer(close, 'app-dialogs', hasDialogLayer)
   const navLayer = hasDialogLayer ? layer : null
   useCloseOnEscape(Boolean(lightboxImageId) && !hasDialogLayer, close)
-  usePreventBackgroundScroll(Boolean(lightboxImageId) && !hasDialogLayer)
+  usePreventBackgroundScroll(Boolean(lightboxImageId) && !hasDialogLayer, detailsRef)
 
   // 图片加载
   useEffect(() => {
@@ -344,6 +353,9 @@ export default function Lightbox() {
         markupImageId={lightboxMarkupIds[lightboxImageId]}
         imageId={lightboxImageId}
         maskPreviewSrc={maskPreviewSrc}
+        detailsTask={detailsTask}
+        showAllDetails={settings.imagePreviewDetails === 'all'}
+        detailsRef={detailsRef}
         onClose={close}
         showNav={showNav}
         currentIndex={currentIndex}
@@ -382,6 +394,9 @@ interface LightboxInnerProps {
   imageId: string
   markupImageId?: string
   maskPreviewSrc?: string
+  detailsTask?: TaskRecord
+  showAllDetails: boolean
+  detailsRef: RefObject<HTMLElement | null>
   onClose: () => void
   showNav: boolean
   currentIndex: number
@@ -406,6 +421,9 @@ function LightboxInner({
   imageId,
   markupImageId,
   maskPreviewSrc,
+  detailsTask,
+  showAllDetails,
+  detailsRef,
   onClose,
   showNav,
   currentIndex,
@@ -423,6 +441,9 @@ function LightboxInner({
   onEdit,
 }: LightboxInnerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const imageRef = useRef<HTMLImageElement>(null)
+  const geometryRef = useRef<{ width: number; height: number; fit: number } | null>(null)
   const openedAtRef = useRef(Date.now())
 
   // 用 ref 追踪最新变换，避免闭包过期
@@ -434,8 +455,8 @@ function LightboxInner({
   const [, forceRender] = useState(0)
   const rerender = useCallback(() => forceRender((n) => n + 1), [])
 
-  // 缩放倍率显示：2s 无操作后自动隐藏
-  const [showZoomBadge, setShowZoomBadge] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(true)
+  const detailsToggleRef = useRef<HTMLButtonElement>(null)
   const imageKey = src ? `${imageId}\0${src}` : null
   const [failedImageKey, setFailedImageKey] = useState<string | null>(null)
   const hasLoadError = src === '' || (imageKey !== null && failedImageKey === imageKey)
@@ -453,7 +474,6 @@ function LightboxInner({
       indexes: hiddenCommentIndexes.includes(idx) ? hiddenCommentIndexes.filter((item) => item !== idx) : [...hiddenCommentIndexes, idx],
     })
   }
-  const zoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 拖拽状态
   const dragRef = useRef({
     active: false,
@@ -493,21 +513,24 @@ function LightboxInner({
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // 切换图片时重置缩放
-  useEffect(() => {
+  useLayoutEffect(() => {
     openedAtRef.current = Date.now()
     scaleRef.current = 1
     txRef.current = 0
     tyRef.current = 0
-    setShowZoomBadge(false)
-    if (zoomTimerRef.current) {
-      clearTimeout(zoomTimerRef.current)
-      zoomTimerRef.current = null
+    geometryRef.current = null
+    dragRef.current.active = false
+    pinchRef.current.active = false
+    didDragRef.current = false
+    if (closeTapTimerRef.current) {
+      clearTimeout(closeTapTimerRef.current)
+      closeTapTimerRef.current = null
     }
     rerender()
   }, [src, imageId, rerender])
 
   const getCenter = useCallback(() => {
-    const rect = containerRef.current?.getBoundingClientRect()
+    const rect = stageRef.current?.getBoundingClientRect()
     if (!rect) return { cx: 0, cy: 0 }
     return { cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2 }
   }, [])
@@ -536,24 +559,49 @@ function LightboxInner({
     touchStartedOnControlRef.current = false
   }, [])
 
+  const getMaxScale = useCallback(() => Math.max(10, 2 / (geometryRef.current?.fit ?? 1)), [])
+
   const apply = useCallback((s: number, tx: number, ty: number) => {
-    const ns = clamp(s, MIN_SCALE, MAX_SCALE)
+    const ns = clamp(s, MIN_SCALE, getMaxScale())
     scaleRef.current = ns
     txRef.current = ns <= 1 ? 0 : tx
     tyRef.current = ns <= 1 ? 0 : ty
 
-    // 显示缩放倍率并重置自动隐藏计时器
-    if (ns > 1) {
-      setShowZoomBadge(true)
-      if (zoomTimerRef.current) clearTimeout(zoomTimerRef.current)
-      zoomTimerRef.current = setTimeout(() => setShowZoomBadge(false), 1500)
-    } else {
-      setShowZoomBadge(false)
-      if (zoomTimerRef.current) clearTimeout(zoomTimerRef.current)
-    }
-
     rerender()
-  }, [rerender])
+  }, [getMaxScale, rerender])
+
+  const measureImage = useCallback(() => {
+    const image = imageRef.current
+    const stage = stageRef.current
+    if (!stage || !image?.naturalWidth || !image.naturalHeight) return
+    const width = image.naturalWidth
+    const height = image.naturalHeight
+    const fit = Math.min(1, stage.clientWidth / width, stage.clientHeight / height)
+    if (fit <= 0) return
+    const previous = geometryRef.current
+    if (previous?.fit === fit && previous.width === width && previous.height === height) return
+    geometryRef.current = { width, height, fit }
+    // 面板或窗口改变可用空间时，保留已经放大的像素比例
+    if (previous && scaleRef.current > 1) apply(scaleRef.current * previous.fit / fit, txRef.current, tyRef.current)
+    else rerender()
+  }, [apply, rerender])
+
+  useLayoutEffect(() => {
+    if (!hasDisplayableImage) return
+    measureImage()
+    if (typeof ResizeObserver === 'undefined' || !stageRef.current) return
+    const observer = new ResizeObserver(measureImage)
+    observer.observe(stageRef.current)
+    return () => observer.disconnect()
+  }, [src, imageId, hasDisplayableImage, measureImage])
+
+  const zoomBy = useCallback((factor: number, x = 0, y = 0) => {
+    const scale = scaleRef.current
+    const next = clamp(scale * factor, MIN_SCALE, getMaxScale())
+    if (next === scale) return
+    const ratio = next / scale
+    apply(next, x - ratio * (x - txRef.current), y - ratio * (y - tyRef.current))
+  }, [apply, getMaxScale])
 
   // ====== 滚轮缩放 ======
   useEffect(() => {
@@ -561,24 +609,15 @@ function LightboxInner({
     if (!el) return
 
     const onWheel = (e: WheelEvent) => {
-      if (!hasDisplayableImageRef.current) return
+      if (!hasDisplayableImageRef.current || !e.deltaY || isLightboxControl(e.target)) return
       e.preventDefault()
-      const s = scaleRef.current
-      const tx = txRef.current
-      const ty = tyRef.current
-      const rect = el.getBoundingClientRect()
-      const mx = e.clientX - rect.left - rect.width / 2
-      const my = e.clientY - rect.top - rect.height / 2
-
-      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
-      const ns = clamp(s * factor, MIN_SCALE, MAX_SCALE)
-      const r = ns / s
-      apply(ns, mx - r * (mx - tx), my - r * (my - ty))
+      const { cx, cy } = getCenter()
+      zoomBy(e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP, e.clientX - cx, e.clientY - cy)
     }
 
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [apply])
+  }, [getCenter, zoomBy])
 
   // ====== 鼠标拖拽 + 点击关闭 ======
   useEffect(() => {
@@ -586,7 +625,7 @@ function LightboxInner({
     if (!el) return
 
     const onDown = (e: MouseEvent) => {
-      if (e.button !== 0) return
+      if (e.button !== 0 || isLightboxControl(e.target)) return
       didDragRef.current = false
       if (scaleRef.current <= 1) return
       e.preventDefault()
@@ -624,20 +663,29 @@ function LightboxInner({
 
   // ====== 单击关闭（仅未缩放且非拖拽） ======
   const onClick = useCallback((e: React.MouseEvent) => {
+    if (isLightboxControl(e.target)) return
     if (suppressNextClickRef.current) {
       suppressNextClickRef.current = false
       e.stopPropagation()
       return
     }
     if (didDragRef.current) return
-    if (scaleRef.current > 1 && e.target instanceof HTMLImageElement) return
+    if (e.target instanceof HTMLImageElement) {
+      if (scaleRef.current > 1 || e.detail > 1) return
+      if (e.detail === 1) {
+        cancelCloseTap()
+        closeTapTimerRef.current = setTimeout(onClose, DOUBLE_TAP_DELAY)
+        return
+      }
+    }
     onClose()
-  }, [onClose])
+  }, [cancelCloseTap, onClose])
 
   // ====== 鼠标双击缩放 ======
   const onDoubleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
-    if (!hasDisplayableImageRef.current) return
+    if (isLightboxControl(e.target) || !hasDisplayableImageRef.current) return
+    cancelCloseTap()
     if (Date.now() - openedAtRef.current < DOUBLE_TAP_DELAY) return
     if (scaleRef.current > 1) {
       apply(1, 0, 0)
@@ -645,9 +693,9 @@ function LightboxInner({
       const { cx, cy } = getCenter()
       const mx = e.clientX - cx
       const my = e.clientY - cy
-      apply(3, -mx * 2, -my * 2)
+      zoomBy(3, mx, my)
     }
-  }, [apply, getCenter])
+  }, [apply, cancelCloseTap, getCenter, zoomBy])
 
   // ====== 触控事件 ======
   useEffect(() => {
@@ -658,7 +706,7 @@ function LightboxInner({
       if (touchSuppressedRef.current) return
 
       if (e.touches.length === 2) {
-        if (!hasDisplayableImageRef.current) return
+        if (!hasDisplayableImageRef.current || touchStartedOnControlRef.current || isLightboxControl(e.target)) return
         e.preventDefault()
         cancelCloseTap()
         resetTouchGesture()
@@ -684,11 +732,15 @@ function LightboxInner({
         const now = Date.now()
         const prev = tapRef.current
         touchStartedOnImageRef.current = e.target instanceof HTMLImageElement
-        touchStartedOnControlRef.current = e.target instanceof Element && Boolean(e.target.closest('button, [data-lightbox-control]'))
+        touchStartedOnControlRef.current = isLightboxControl(e.target)
         touchStartRef.current = { x: t.clientX, y: t.clientY, time: now }
         touchIntentRef.current = 'none'
         touchMovedRef.current = false
         swipeHandledRef.current = false
+        if (touchStartedOnControlRef.current) {
+          tapRef.current = { time: 0, x: 0, y: 0 }
+          return
+        }
 
         // 双击检测
         if (
@@ -707,7 +759,7 @@ function LightboxInner({
             const { cx, cy } = getCenter()
             const mx = t.clientX - cx
             const my = t.clientY - cy
-            apply(3, -mx * 2, -my * 2)
+            zoomBy(3, mx, my)
           }
           tapRef.current = { time: 0, x: 0, y: 0 }
           resetTouchGesture()
@@ -729,13 +781,13 @@ function LightboxInner({
     }
 
     const onTouchMove = (e: TouchEvent) => {
-      if (touchSuppressedRef.current) return
+      if (touchSuppressedRef.current || touchStartedOnControlRef.current) return
       if (pinchRef.current.active && e.touches.length === 2) {
         e.preventDefault()
         const [a, b] = [e.touches[0], e.touches[1]]
         const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
         const p = pinchRef.current
-        const ns = clamp(p.startScale * (dist / p.startDist), MIN_SCALE, MAX_SCALE)
+        const ns = clamp(p.startScale * (dist / p.startDist), MIN_SCALE, getMaxScale())
         const r = ns / p.startScale
         apply(ns, p.midX - r * (p.midX - p.startTx), p.midY - r * (p.midY - p.startTy))
       } else if (dragRef.current.active && e.touches.length === 1) {
@@ -890,29 +942,33 @@ function LightboxInner({
       el.removeEventListener('touchcancel', onTouchCancel)
       el.removeEventListener('contextmenu', onContextMenu)
     }
-  }, [apply, cancelCloseTap, getCenter, onClose, onNext, onPrev, resetTouchGesture, showNav, suppressNextClickBriefly])
+  }, [apply, cancelCloseTap, getCenter, getMaxScale, onClose, onNext, onPrev, resetTouchGesture, showNav, suppressNextClickBriefly, zoomBy])
 
   const s = scaleRef.current
   const tx = txRef.current
   const ty = tyRef.current
   const isZoomed = s > 1
   const isDragging = dragRef.current.active || pinchRef.current.active
-  const zoomPercent = Math.round(s * 100)
+  const geometry = hasDisplayableImage ? geometryRef.current : null
+  const zoom = s * (geometry?.fit ?? 1)
+  const imageSize = geometry ? `${geometry.width} × ${geometry.height}` : undefined
+  const showDetails = detailsTask && detailsOpen
+  const showBottomActions = showInputActions || showTaskNav
 
   const navBtnClass =
     'absolute top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/80 text-gray-800 hover:bg-white dark:bg-black/40 dark:text-white dark:hover:bg-black/60 transition-all z-10 backdrop-blur-sm shadow-md border border-gray-200/50 dark:border-transparent'
 
-  return (
+  const viewport = (
     <div
       ref={containerRef}
       data-lightbox-root
-      className="fixed inset-0 z-[60] flex items-center justify-center select-none"
+      className="relative min-h-0 min-w-0 flex-1 select-none overflow-hidden"
       style={{ cursor: isZoomed ? (isDragging ? 'grabbing' : 'grab') : 'pointer' }}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
     >
       <div className="absolute inset-0 bg-black/35 dark:bg-black/70 backdrop-blur-md animate-fade-in" />
-      <div className="relative animate-zoom-in">
+      <div ref={stageRef} className={`absolute inset-x-4 top-14 flex items-center justify-center animate-zoom-in sm:inset-x-10 ${showBottomActions ? 'bottom-[max(7rem,calc(var(--safe-area-bottom)+6.25rem))]' : 'bottom-[max(4rem,calc(var(--safe-area-bottom)+3.25rem))]'}`}>
         <div
           className="relative flex items-center justify-center"
           style={{
@@ -924,9 +980,13 @@ function LightboxInner({
           {hasDisplayableImage && src ? (
             <>
               <img
+                key={imageId}
+                ref={imageRef}
                 src={src}
                 data-image-id={imageId}
-                className="saveable-image max-w-[90vw] max-h-[70vh] sm:max-w-[85vw] sm:max-h-[75vh] object-contain rounded-lg shadow-2xl"
+                className={`saveable-image object-contain rounded-lg shadow-2xl ${geometry ? 'max-w-none' : 'max-w-[90vw] max-h-[65vh]'}`}
+                style={geometry ? { width: geometry.width * geometry.fit, height: geometry.height * geometry.fit } : undefined}
+                onLoad={measureImage}
                 onDragStart={(e) => e.preventDefault()}
                 onError={() => setFailedImageKey(imageKey)}
                 alt=""
@@ -995,8 +1055,29 @@ function LightboxInner({
         </div>
       </div>
 
+      <div data-lightbox-control className="absolute right-3 top-[max(0.75rem,var(--safe-area-top))] z-20 flex items-center gap-2">
+        {detailsTask && !detailsOpen && (
+          <button
+            ref={detailsToggleRef}
+            type="button"
+            aria-label={t('lightbox.showDetails')}
+            aria-expanded="false"
+            className="scrim-btn size-9 rounded-full"
+            onClick={() => {
+              setDetailsOpen(true)
+              requestAnimationFrame(() => detailsRef.current?.querySelector('button')?.focus())
+            }}
+          >
+            <InfoCircleIcon className="size-5" />
+          </button>
+        )}
+        <button type="button" aria-label={t('common.close')} className="scrim-btn size-9 rounded-full" onClick={onClose}>
+          <CloseIcon className="size-5" />
+        </button>
+      </div>
+
       {/* 左右切换按钮 */}
-      {showNav && !isZoomed && (
+      {showNav && (
         <>
           <button
             type="button"
@@ -1024,8 +1105,8 @@ function LightboxInner({
       )}
 
       {/* 跨任务切换 */}
-      {showTaskNav && !isZoomed && !showInputActions && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-[max(1.5rem,calc(var(--safe-area-bottom)+0.75rem))] sm:bottom-8 z-10 flex justify-center px-4">
+      {showTaskNav && !showInputActions && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[max(4rem,calc(var(--safe-area-bottom)+3.25rem))] z-10 flex justify-center px-4">
           <TaskNavigationBar
             currentIndex={taskNavIndex}
             total={taskNavTotal}
@@ -1040,7 +1121,7 @@ function LightboxInner({
       {showInputActions && !isZoomed && (
         <div
           data-lightbox-control
-          className="absolute bottom-8 left-1/2 z-10 flex w-max -translate-x-1/2 items-center gap-2 rounded-2xl bg-white/90 dark:bg-black/60 p-2 backdrop-blur-xl border border-gray-200/80 dark:border-white/15 shadow-2xl transition-colors"
+          className="absolute bottom-[max(4rem,calc(var(--safe-area-bottom)+3.25rem))] left-1/2 z-10 flex w-max -translate-x-1/2 items-center gap-2 rounded-2xl bg-white/90 dark:bg-black/60 p-2 backdrop-blur-xl border border-gray-200/80 dark:border-white/15 shadow-2xl transition-colors"
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
         >
@@ -1064,20 +1145,45 @@ function LightboxInner({
         </div>
       )}
 
-      {/* 指示器 */}
-      {showZoomBadge && isZoomed && zoomPercent !== 100 && (
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 pointer-events-none">
-          <span className="px-3 py-1.5 bg-white/90 dark:bg-black/50 text-gray-800 dark:text-white/80 text-xs rounded-full backdrop-blur-sm transition-opacity duration-500 border border-gray-200/80 dark:border-transparent">
-            {zoomPercent}%
-          </span>
-        </div>
+      {hasDisplayableImage && (
+        <LightboxToolbar
+          isFit={!isZoomed}
+          isOriginal={Boolean(geometry) && Math.abs(zoom - 1) < 1e-6}
+          canZoomIn={s < getMaxScale()}
+          percent={geometry || isZoomed ? Math.round(zoom * 100) : undefined}
+          imageSize={imageSize}
+          onFit={() => apply(1, 0, 0)}
+          onOriginal={() => apply(1 / (geometryRef.current?.fit ?? 1), 0, 0)}
+          onZoomOut={() => zoomBy(1 / ZOOM_STEP)}
+          onZoomIn={() => zoomBy(ZOOM_STEP)}
+        />
       )}
-      {showNav && !isZoomed && (
-        <div className="absolute top-6 left-1/2 -translate-x-1/2 pointer-events-none z-10">
+      {/* 指示器 */}
+      {showNav && (
+        <div className="absolute top-[max(0.875rem,var(--safe-area-top))] left-1/2 -translate-x-1/2 pointer-events-none z-10">
           <span className="px-3 py-1 bg-white/90 dark:bg-black/60 text-gray-800 dark:text-white/90 text-sm font-medium rounded-full backdrop-blur-md shadow-lg border border-gray-200/80 dark:border-white/15">
             {currentIndex + 1} / {total}
           </span>
         </div>
+      )}
+    </div>
+  )
+
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col md:flex-row">
+      {viewport}
+      {showDetails && (
+        <LightboxDetails
+          task={detailsTask}
+          imageId={imageId}
+          imageSize={geometry ? `${geometry.width}×${geometry.height}` : ''}
+          showAll={showAllDetails}
+          panelRef={detailsRef}
+          onCollapse={() => {
+            setDetailsOpen(false)
+            requestAnimationFrame(() => detailsToggleRef.current?.focus())
+          }}
+        />
       )}
     </div>
   )

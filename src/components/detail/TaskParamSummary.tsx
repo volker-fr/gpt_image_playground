@@ -14,6 +14,7 @@ interface TaskParamSummaryProps {
   slot?: ReturnType<typeof getTaskOutputSlots>[number]
   imageSize: string
   isAgentTask: boolean
+  layout?: 'cards' | 'rows'
 }
 
 interface ParamCard {
@@ -23,7 +24,7 @@ interface ParamCard {
   layout?: 'inline' | 'wrap'
 }
 
-export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }: TaskParamSummaryProps) {
+export default function TaskParamSummary({ task, slot, imageSize, isAgentTask, layout = 'cards' }: TaskParamSummaryProps) {
   useLanguage()
   const settings = useStore((s) => s.settings)
   const params = task.params
@@ -108,6 +109,32 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
       value: <DetailParamValue task={task} paramKey="n" className="font-medium" />,
     },
   ]
+
+  if (layout === 'rows') {
+    return (
+      <>
+        {task.apiModel && (
+          <section className="border-t border-line pt-4">
+            <h3 className="mb-1 text-sm font-semibold">{t('lightbox.model')}</h3>
+            <p className="break-words text-sm text-fg-body">{task.apiModel}</p>
+          </section>
+        )}
+        {cards.some((card) => card.visible) && (
+          <section className="border-t border-line pt-4">
+            <h3 className="mb-2 text-sm font-semibold">{t('lightbox.generationSettings')}</h3>
+            <dl className="divide-y divide-line text-sm">
+              {cards.filter((card) => card.visible).map((card) => (
+                <div key={card.label} className="flex items-baseline justify-between gap-3 py-1.5">
+                  <dt className="shrink-0 text-fg-muted">{card.label}</dt>
+                  <dd className="min-w-0 break-words text-right">{card.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+      </>
+    )
+  }
 
   return (
     <>

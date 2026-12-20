@@ -77,6 +77,26 @@ export default function AppearanceSettingsTab({ draft, commitSettings }: Appeara
           onChange={(mode, name) => commitSettings({ ...draft, monoFont: mode, monoFontName: name })}
         />
       </section>
+      <section className="space-y-4">
+        <SettingRow
+          label={t('appearanceSettingsTab.imagePreviewDetails')}
+          control={(
+            <div className={SETTING_SELECT_WRAPPER_CLASS}>
+              <Select
+                fitOptions
+                value={draft.imagePreviewDetails}
+                onChange={(val) => commitSettings({ ...draft, imagePreviewDetails: val as AppSettings['imagePreviewDetails'] })}
+                options={[
+                  { label: t('common.off'), value: 'off' },
+                  { label: t('lightbox.prompt'), value: 'prompt' },
+                  { label: t('appearanceSettingsTab.allInputs'), value: 'all' },
+                ]}
+                className={SETTING_SELECT_SM_CLASS}
+              />
+            </div>
+          )}
+        />
+      </section>
     </div>
   )
 }

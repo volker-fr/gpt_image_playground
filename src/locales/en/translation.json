@@ -236,6 +236,7 @@
     "unableToSaveData": "Unable to save data"
   },
   "appearanceSettingsTab": {
+    "allInputs": "All inputs",
     "codeBlocksUseMapleMonoNfCn": "Code blocks use Maple Mono NF CN by default.",
     "codeFont": "Code font",
     "color": "Color",
@@ -244,6 +245,7 @@
     "followSystemMatchesBrowserLanguage": "“Follow system” automatically matches your browser or system language.",
     "followSystemSwitchesAutomaticallyWithYourDevice": "“Follow system” switches automatically with your device’s light or dark mode.",
     "fonts": "Fonts",
+    "imagePreviewDetails": "Image preview details",
     "interfaceFont": "Interface font",
     "interfaceLanguage": "Interface language",
     "language": "Language",
@@ -1199,6 +1201,18 @@
     "unlimitedConcurrencyWarningWeb": "With no limit, all requests run in parallel. Large batches can slow or crash the browser and may trigger provider rate limits."
   },
   "lightbox": {
+    "fit": "Fit",
+    "fitToScreen": "Fit to screen",
+    "generationInputs": "Generation inputs",
+    "generationSettings": "Generation settings",
+    "hideDetails": "Hide generation inputs",
+    "model": "Model",
+    "originalSize": "Original size (100%)",
+    "prompt": "Prompt",
+    "showDetails": "Show generation inputs",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "zoomControls": "Zoom controls",
     "chooseAValidImage": "Choose a valid image",
     "couldNotReplaceReferenceImage": "Could not replace reference image: {{detail}}",
     "editImage": "Edit image",

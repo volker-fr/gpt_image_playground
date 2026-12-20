@@ -18,6 +18,7 @@ vi.mock('../lib/imageCache', async (importOriginal) => {
 import { useStore } from '../store'
 import { useGlobalClickSuppression } from '../lib/clickSuppression'
 import { cacheImage, deleteCachedImage, ensureImageCached } from '../lib/imageCache'
+import { t } from '../lib/i18n'
 import { normalizeSettings } from '../store/settingsSchema'
 import { agentConversation, dbMock, deferred, task } from '../test/storeTestHarness'
 import ConfirmDialog from './ConfirmDialog'
@@ -344,7 +345,7 @@ describe('Lightbox 跨任务与组内导航', () => {
 
     const baseSettings = useStore.getState().settings
     useStore.setState({
-      settings: { ...baseSettings, showTaskNavigationBar: true, skipImageDeletionConfirmation: false },
+      settings: { ...baseSettings, showTaskNavigationBar: true, skipImageDeletionConfirmation: false, imagePreviewDetails: 'off' },
       tasks: [],
       agentConversations: [],
       searchQuery: '',
@@ -381,7 +382,7 @@ describe('Lightbox 跨任务与组内导航', () => {
     document.getElementById('app-dialogs')?.remove()
     const baseSettings = useStore.getState().settings
     useStore.setState({
-      settings: { ...baseSettings, showTaskNavigationBar: true, skipImageDeletionConfirmation: false },
+      settings: { ...baseSettings, showTaskNavigationBar: true, skipImageDeletionConfirmation: false, imagePreviewDetails: 'off' },
       tasks: [],
       inputImages: [],
       agentConversations: [],
@@ -571,6 +572,86 @@ describe('Lightbox 跨任务与组内导航', () => {
     expect(confirmDialogs.querySelector('[role="dialog"]')).toBeNull()
     expect(useStore.getState().lightboxImageId).toBe('img-1b')
     expect(useStore.getState().tasks[0].outputImages).toEqual(['img-1a', 'img-1b'])
+  })
+
+  it('大图默认适应屏幕，可放大至原始像素尺寸并保留图片切换按钮', () => {
+    setupGalleryTasks()
+    const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+    const img = container.querySelector<HTMLImageElement>('img[data-image-id]')!
+    const transform = img.parentElement!
+    const stage = transform.parentElement!
+    Object.defineProperties(stage, { clientWidth: { value: 400 }, clientHeight: { value: 300 } })
+    Object.defineProperties(img, { naturalWidth: { value: 8000 }, naturalHeight: { value: 6000 } })
+    act(() => img.dispatchEvent(new Event('load')))
+
+    expect(img.style.width).toBe('400px')
+    expect(img.style.height).toBe('300px')
+    expect(button(t('lightbox.fitToScreen')).getAttribute('aria-pressed')).toBe('true')
+
+    act(() => button(t('lightbox.originalSize')).click())
+    expect(transform.style.transform).toContain('scale(20)')
+    expect(button(t('lightbox.originalSize')).getAttribute('aria-pressed')).toBe('true')
+    expect(button(t('taskNavigation.previousImage'))).not.toBeNull()
+
+    act(() => img.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true })))
+    expect(transform.style.transform).toContain('scale(23)')
+    act(() => img.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true })))
+    expect(button(t('lightbox.originalSize')).getAttribute('aria-pressed')).toBe('true')
+
+    act(() => button(t('taskNavigation.nextImage')).click())
+    expect(useStore.getState().lightboxImageId).toBe('img-1b')
+    expect(button(t('lightbox.fitToScreen')).getAttribute('aria-pressed')).toBe('true')
+
+    act(() => button(t('lightbox.zoomIn')).click())
+    expect(button(t('lightbox.fitToScreen')).getAttribute('aria-pressed')).toBe('false')
+    act(() => button(t('lightbox.fitToScreen')).click())
+    expect(button(t('lightbox.fitToScreen')).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('预览详情按偏好显示，并在用 # 删除和切到其他任务后更新', async () => {
+    const appDialogs = document.createElement('div')
+    appDialogs.id = 'app-dialogs'
+    document.body.appendChild(appDialogs)
+    const { multiTask, singleTask } = setupGalleryTasks()
+    act(() => useStore.setState({
+      tasks: [
+        { ...multiTask, prompt: 'First saved prompt', apiModel: 'first-model', inputImageIds: ['img-3a'], maskImageId: 'img-3b' },
+        { ...singleTask, prompt: 'Second saved prompt', apiModel: 'second-model' },
+      ],
+    }))
+    const details = () => appDialogs.querySelector('#lightbox-details')
+    expect(details()).toBeNull()
+
+    act(() => useStore.getState().setSettings({ imagePreviewDetails: 'prompt' }))
+    expect(details()?.textContent).toContain('First saved prompt')
+    expect(details()?.textContent).not.toContain('first-model')
+    expect(details()?.querySelector('img')).toBeNull()
+
+    act(() => useStore.getState().setSettings({ imagePreviewDetails: 'all' }))
+    expect(details()?.textContent).toContain('first-model')
+    expect(details()?.querySelectorAll('img')).toHaveLength(2)
+    const panel = details()
+    await act(async () => pressDelete())
+    expect(confirmDialogs.querySelector('[role="dialog"]')).not.toBeNull()
+    await act(async () => pressDelete(window, { key: 'Enter', shiftKey: false }))
+    expect(useStore.getState().lightboxImageId).toBe('img-1b')
+    expect(details()).toBe(panel)
+    expect(details()?.textContent).toContain('First saved prompt')
+
+    await act(async () => pressDelete())
+    expect(confirmDialogs.querySelector('[role="dialog"]')).not.toBeNull()
+    await act(async () => pressDelete(window, { key: 'Enter', shiftKey: false }))
+    expect(useStore.getState().lightboxImageId).toBe('img-2a')
+    expect(details()).toBe(panel)
+    expect(details()?.textContent).toContain('Second saved prompt')
+    expect(details()?.textContent).not.toContain('First saved prompt')
+    expect(details()?.textContent).toContain('second-model')
+    expect(details()?.querySelector('img')).toBeNull()
+
+    act(() => details()!.querySelector('button')!.click())
+    expect(details()).toBeNull()
+    act(() => appDialogs.querySelector<HTMLButtonElement>(`button[aria-label="${t('lightbox.showDetails')}"]`)!.click())
+    expect(details()?.textContent).toContain('Second saved prompt')
   })
 
   it('画廊多任务全屏按当前任务图数显隐组内计数，底部浮条只计入有图任务并跳过失败任务', () => {

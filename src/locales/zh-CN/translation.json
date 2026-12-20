@@ -232,6 +232,7 @@
     "unableToSaveData": "无法保存数据"
   },
   "appearanceSettingsTab": {
+    "allInputs": "全部输入",
     "codeBlocksUseMapleMonoNfCn": "内置字体为 Maple Mono NF CN，用于代码块。",
     "codeFont": "代码字体",
     "color": "颜色",
@@ -240,6 +241,7 @@
     "followSystemMatchesBrowserLanguage": "选择“跟随系统”时，根据浏览器或系统语言自动切换。",
     "followSystemSwitchesAutomaticallyWithYourDevice": "选择“跟随系统”时，随系统的浅色或深色设置自动切换。",
     "fonts": "字体",
+    "imagePreviewDetails": "图片预览详情",
     "interfaceFont": "界面字体",
     "interfaceLanguage": "界面语言",
     "language": "语言",
@@ -1166,6 +1168,18 @@
     "unlimitedConcurrencyWarningWeb": "不限制并发时会同时发出全部请求，提示词较多时可能导致浏览器卡顿甚至崩溃，也容易触发服务商限流。"
   },
   "lightbox": {
+    "fit": "适应",
+    "fitToScreen": "适应屏幕",
+    "generationInputs": "生成输入",
+    "generationSettings": "生成参数",
+    "hideDetails": "隐藏生成输入",
+    "model": "模型",
+    "originalSize": "原始大小（100%）",
+    "prompt": "提示词",
+    "showDetails": "显示生成输入",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "zoomControls": "缩放控件",
     "chooseAValidImage": "请选择有效图片",
     "couldNotReplaceReferenceImage": "参考图替换失败：{{detail}}",
     "editImage": "编辑图片",

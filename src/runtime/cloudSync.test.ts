@@ -610,7 +610,7 @@ describe('cloudSync end-to-end incremental sync', () => {
     const path = (await remote.list('settings/deltas'))[0]
     const delta = gunzipJson<SyncDeltaFile>(remote.files.get(path)!)
     const prefs = delta.changes.settingsPrefs!
-    const { language, showTaskNavigationBar, showAllProfilesInModelList, skipImageDeletionConfirmation, ...legacy } = prefs.value!
+    const { language, showTaskNavigationBar, showAllProfilesInModelList, skipImageDeletionConfirmation, imagePreviewDetails, ...legacy } = prefs.value!
     remote.files.set(path, gzipJson({ ...delta, changes: { ...delta.changes, settingsPrefs: { ...prefs, value: legacy } } }))
     const state = await loadLocalSyncState()
     state.baseline.settingsPrefs = { hlc: prefs.hlc, hash: hashEntity(legacy) }
@@ -625,7 +625,7 @@ describe('cloudSync end-to-end incremental sync', () => {
     await saveLocalSyncState({ ...state, deviceId: 'deviceB' })
     useStore.setState({ settings: DEFAULT_SETTINGS })
     await sync()
-    expect(useStore.getState().settings).toMatchObject({ ...changed, skipImageDeletionConfirmation: false })
+    expect(useStore.getState().settings).toMatchObject({ ...changed, skipImageDeletionConfirmation: false, imagePreviewDetails: 'off' })
     expect((await loadLocalSyncState()).baseline.settingsPrefs?.keys).toEqual(SYNC_PREFERENCE_SETTING_KEYS)
     await sync()
     expect(await remote.list('settings/deltas')).toHaveLength(2)
