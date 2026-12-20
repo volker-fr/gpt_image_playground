@@ -2,6 +2,18 @@
 
 本文件定义 AI 编码助手在此仓库中应遵循的工作方式。
 
+## 分支工作流
+
+- 本地及 Fork 的 `main` 只镜像 `upstream/main`。禁止将 `main` 用于开发、集成测试、构建或部署，也不要从它创建工作分支。
+- 每项功能、修复或文档变更使用独立 Git worktree。从 `upstream/main` 创建 `codex/` 分支，已有明确依赖时从对应的工作分支创建。示例：`git worktree add -b codex/<change> <worktree-path> upstream/main`。
+- 每个工作分支只保留一个小而独立的提交，便于日后从该分支提交小范围 PR。将范围不同的变更拆到不同分支。
+- `codex/dev-testing` 有专用 worktree，是集成、运行、构建、测试和部署使用的分支。将每个工作分支合并到 `codex/dev-testing`，并在该 worktree 中验证。不要将集成分支合回工作分支。
+- 每次合并到 `codex/dev-testing` 后，立即重新生成相同路径的归档。归档来自已提交的 Git 树，供本地部署和测试使用。
+
+```sh
+git archive --format=tar.gz --output=/tmp/gpt-image-playground-dev-testing.tar.gz codex/dev-testing
+```
+
 ## 项目概况
 
 - React 19 + Vite + TypeScript 前端应用，使用 Zustand 状态管理、Tailwind CSS 样式。
