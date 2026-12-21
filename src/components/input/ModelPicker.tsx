@@ -1,11 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ApiProfile, CustomProviderDefinition } from '../../types'
+import { modelComparisonKey, type ModelComparisonTarget } from '../../lib/modelComparison'
 import { localizeApiProviderLabel, t, translateMessage, useLanguage } from '../../lib/i18n'
 import type { ApiProfileModelGroup } from '../../providers/profileConfig'
+import { createTimedImageRequest } from '../../providers/imagePipeline'
+import { fetchProviderModels } from '../../providers/registry'
 import { DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownSpace } from '../../lib/dropdown'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import { usePopoverDismiss } from '../../hooks/usePopoverDismiss'
 import { useLongPress } from '../../hooks/useLongPress'
-import { ChevronDownIcon, SearchIcon, SettingsIcon } from '../icons'
+import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, SearchIcon, SettingsIcon } from '../icons'
 import { CHIP_BASE_CLASS, CHIP_IDLE_CLASS } from './paramPopoverChip'
 import ViewportTooltip from '../ViewportTooltip'
 
@@ -20,21 +24,33 @@ interface ModelPickerProps {
   activeProfileId: string
   /** 选择其他配置时一并切换当前配置；为 false 时只切换模型 */
   canSwitchProfile: boolean
+  catalogProfiles?: Array<{ profile: ApiProfile; customProvider?: CustomProviderDefinition }>
   getUnsupportedReason?: (profileId: string, model: string) => string | null
   onChange: (profileId: string, model: string) => void
   onOpenSettings: () => void
+  comparison?: {
+    candidates: ReadonlyMap<string, { target: ModelComparisonTarget; error: string | null }>
+    selected: ModelComparisonTarget[] | null
+    promptCount: number
+    onChange: (targets: ModelComparisonTarget[]) => void
+  }
 }
 
-/** 首页模型列表按配置分组，支持搜索和跨配置切换模型 */
-export default function ModelPicker({ value, groups, activeProfileId, canSwitchProfile, getUnsupportedReason, onChange, onOpenSettings }: ModelPickerProps) {
+/** 首页输入框模型列表：当前配置和勾选了展示在列表中的配置按配置分组，可搜索，选择其他配置时同时切换配置 */
+export default function ModelPicker({
+  value, groups, activeProfileId, canSwitchProfile, catalogProfiles, getUnsupportedReason,
+  onChange, comparison, onOpenSettings,
+}: ModelPickerProps) {
   const language = useLanguage()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [selection, setSelection] = useState<ModelComparisonTarget[] | null>(null)
   const [offsetLeft, setOffsetLeft] = useState<number | null>(null)
   const [panelWidth, setPanelWidth] = useState(PANEL_MAX_WIDTH)
   const [maxHeight, setMaxHeight] = useState(PANEL_MAX_HEIGHT)
   const [openUp, setOpenUp] = useState(false)
   const [hoveredModel, setHoveredModel] = useState<string | null>(null)
+  const [catalogs, setCatalogs] = useState<Record<string, { models: string[] } | { failed: true }>>({})
   const longPress = useLongPress()
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -42,6 +58,38 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
   const panelRef = useRef<HTMLDivElement>(null)
   const activeGroup = groups.find((group) => group.profileId === activeProfileId)
   const activeProfileName = activeGroup?.nameKey ? t(activeGroup.nameKey) : activeGroup?.name
+  const choosing = Boolean(comparison && selection)
+  const comparisonModels = comparison?.candidates
+  const compatible = Array.from(comparisonModels?.values() ?? []).filter((item) => item.error === null).map((item) => item.target)
+  const checked = new Set(selection?.map(modelComparisonKey))
+  const chosen = compatible.filter((target) => checked.has(modelComparisonKey(target)))
+  const allChecked = compatible.length > 0 && compatible.length === chosen.length
+  const promptCount = comparison?.promptCount ?? 0
+  const chipText = comparison?.selected ? t('modelPicker.modelCount', { count: comparison.selected.length }) : value
+
+  const applyComparison = (targets: ModelComparisonTarget[]) => {
+    comparison?.onChange(targets)
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  useEffect(() => {
+    setCatalogs({})
+    if (!open || !catalogProfiles?.length) return
+    const session = new AbortController()
+    for (const { profile, customProvider } of catalogProfiles) {
+      const request = createTimedImageRequest(profile.timeout, session.signal)
+      void fetchProviderModels(profile, request.controller.signal, customProvider).then((models) => {
+        if (session.signal.aborted) return
+        setCatalogs((current) => ({ ...current, [profile.id]: { models } }))
+      }).catch((error) => {
+        if (session.signal.aborted) return
+        console.warn('获取模型列表失败', error)
+        setCatalogs((current) => ({ ...current, [profile.id]: { failed: true } }))
+      }).finally(request.dispose)
+    }
+    return () => session.abort()
+  }, [open, catalogProfiles])
 
   const visibleGroups = useMemo(() => {
     const keyword = query.trim().toLowerCase()
@@ -51,29 +99,36 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
       const providerLabel = localizeApiProviderLabel(group.provider, group.providerLabel, language)
       const groupMatched = !keyword || group.name.toLowerCase().includes(keyword) || name.toLowerCase().includes(keyword)
         || group.providerLabel.toLowerCase().includes(keyword) || providerLabel.toLowerCase().includes(keyword)
-      const matched = groupMatched ? group.models : group.models.filter((model) => model.toLowerCase().includes(keyword))
-      if (!matched.length) return []
+      const catalog = choosing ? undefined : catalogs[group.profileId]
+      const loading = !choosing && !catalog && catalogProfiles?.some(({ profile }) => profile.id === group.profileId)
+      const failed = catalog && 'failed' in catalog
+      const models = catalog && 'models' in catalog ? [...new Set([...group.models, ...catalog.models])] : group.models
+      const matched = groupMatched ? models : models.filter((model) => model.toLowerCase().includes(keyword))
+      if (!matched.length && !loading && !failed) return []
       const supported: Array<{ model: string; unsupportedReason: string | null }> = []
       const unsupported: Array<{ model: string; unsupportedReason: string }> = []
       for (const model of matched) {
-        const reason = getUnsupportedReason?.(group.profileId, model) ?? null
+        const reason = choosing
+          ? comparisonModels?.get(modelComparisonKey({ profileId: group.profileId, model }))?.error ?? null
+          : getUnsupportedReason?.(group.profileId, model) ?? null
         if (reason) unsupported.push({ model, unsupportedReason: reason })
         else supported.push({ model, unsupportedReason: null })
       }
-      return [{ ...group, name, providerLabel, items: [...supported, ...unsupported] }]
+      return [{ ...group, name, providerLabel, loading, failed, items: [...supported, ...unsupported] }]
     })
-  }, [groups, query, getUnsupportedReason, language])
+  }, [groups, query, getUnsupportedReason, language, catalogs, catalogProfiles, choosing, comparisonModels])
 
   useEffect(() => {
     if (!open) {
       setQuery('')
+      setSelection(null)
       setHoveredModel(null)
       longPress.cancel()
       return
     }
     inputRef.current?.focus()
     return longPress.clearTimer
-  }, [open, longPress.cancel, longPress.clearTimer])
+  }, [open, choosing, longPress.cancel, longPress.clearTimer])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -135,11 +190,11 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
             setOpen((current) => !current)
           }}
           aria-expanded={open}
-          aria-label={t('modelPicker.model', { value })}
-          className={`flex w-full items-center gap-1 min-w-0 ${CHIP_BASE_CLASS} ${CHIP_IDLE_CLASS} ${open ? '!bg-fill-hover' : ''}`}
+          aria-label={comparison?.selected ? chipText : t('modelPicker.model', { value })}
+          className={`flex w-full items-center gap-1 min-w-0 ${CHIP_BASE_CLASS} ${CHIP_IDLE_CLASS} ${open ? '!bg-fill-hover' : ''} ${comparison?.selected ? 'text-tone-blue' : ''}`}
         >
-          <span className="min-w-0 truncate">{value}</span>
-          {canSwitchProfile && groups.length > 1 && activeProfileName && (
+          <span className="min-w-0 truncate">{chipText}</span>
+          {!comparison?.selected && canSwitchProfile && groups.length > 1 && activeProfileName && (
             <span className="max-w-[40%] shrink-0 truncate text-fg-faint">· {activeProfileName}</span>
           )}
           <ChevronDownIcon className={`ml-auto w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
@@ -157,6 +212,16 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
             }}
           >
             <div className="flex-shrink-0 border-b border-line px-3 py-2">
+              {choosing && (
+                <button
+                  type="button"
+                  onClick={() => setSelection(null)}
+                  className="mb-2 flex items-center gap-1 text-xs font-semibold text-fg-body hover:text-tone-blue"
+                >
+                  <ChevronLeftIcon className="h-4 w-4" />
+                  {t('modelPicker.chooseModels')}
+                </button>
+              )}
               <div className="flex items-center gap-2">
                 <SearchIcon className="h-4 w-4 flex-shrink-0 text-fg-faint" />
                 <input
@@ -172,7 +237,48 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                 />
               </div>
             </div>
+            {comparison && !choosing && (
+              <div className="shrink-0 border-b border-line p-1.5">
+                <div className="flex items-center rounded-lg bg-fill text-tone-blue">
+                  <button
+                    type="button"
+                    disabled={!compatible.length}
+                    onClick={() => applyComparison(compatible)}
+                    className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-fill-hover disabled:opacity-50"
+                  >
+                    {t('modelPicker.allCompatibleModels')}
+                    <span className="text-[11px] font-normal text-fg-muted">
+                      {t('modelPicker.modelCount', { count: compatible.length })} · {t('modelPicker.jobCount', { count: compatible.length * promptCount })}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t('modelPicker.chooseModels')}
+                    onClick={() => {
+                      const current = compatible.find((target) => target.profileId === activeProfileId && target.model === value)
+                      setSelection(comparison.selected ?? (current ? [current] : []))
+                    }}
+                    className="shrink-0 rounded-lg px-3 py-2 text-xs font-semibold hover:bg-fill-hover"
+                  >
+                    {t('modelPicker.choose')}
+                  </button>
+                </div>
+              </div>
+            )}
             <div className={`${DROPDOWN_SCROLL_CLASS} flex-1 rounded-none`}>
+              {choosing && (
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={allChecked || (chosen.length ? 'mixed' : false)}
+                  disabled={!compatible.length}
+                  onClick={() => setSelection(allChecked ? [] : compatible)}
+                  className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-xs font-medium text-fg-body hover:bg-fill disabled:opacity-50"
+                >
+                  {t('modelPicker.selectAllCompatible')}
+                  <SelectionMark checked={allChecked} mixed={chosen.length > 0 && !allChecked} />
+                </button>
+              )}
               {visibleGroups.length === 0 && (
                 <div className="px-3 py-6 text-center text-xs text-fg-faint">{t('common.noMatchingModels')}</div>
               )}
@@ -184,12 +290,18 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                   </div>
                   {group.items.map(({ model, unsupportedReason }) => {
                     const current = group.profileId === activeProfileId && model === value
-                    const disabled = Boolean(unsupportedReason) && !current
-                    const key = `${group.profileId}:${model}`
+                    const target = { profileId: group.profileId, model }
+                    const key = modelComparisonKey(target)
+                    const disabled = Boolean(unsupportedReason) && (choosing || !current)
+                    const comparisonReason = comparisonModels?.get(key)?.error
+                    const reason = comparisonReason ?? (unsupportedReason && translateMessage(unsupportedReason))
+                    const selected = choosing && !disabled && checked.has(key)
                     return (
                       <button
                         key={key}
                         type="button"
+                        role={choosing ? 'checkbox' : undefined}
+                        aria-checked={choosing ? selected : undefined}
                         aria-disabled={disabled || undefined}
                         {...longPress.bind(() => setHoveredModel(key), { onCancel: () => setHoveredModel(null) })}
                         onClick={() => {
@@ -199,6 +311,10 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                             return
                           }
                           setHoveredModel(null)
+                          if (choosing && selection) {
+                            setSelection(selected ? selection.filter((item) => modelComparisonKey(item) !== key) : [...selection, target])
+                            return
+                          }
                           setOpen(false)
                           onChange(group.profileId, model)
                           triggerRef.current?.focus()
@@ -214,25 +330,50 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                               ? 'bg-fill-hover font-medium text-fg-muted opacity-60'
                               : current
                                 ? 'bg-fill-hover font-medium text-tone-blue'
-                                : 'text-fg-body hover:bg-fill'
+                                : selected ? 'bg-fill text-fg-body' : 'text-fg-body hover:bg-fill'
                         }`}
                       >
                         <span className="min-w-0 truncate">{model}</span>
-                        {current && <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${unsupportedReason ? 'bg-fg-faint' : 'bg-blue-500'}`} />}
+                        {choosing && current && <span className="mr-auto shrink-0 text-[11px]">{t('modelPicker.currentModel')}</span>}
+                        {comparisonReason && <span className="ml-auto max-w-[54%] truncate text-[11px] text-fg-muted">{comparisonReason}</span>}
+                        {choosing
+                          ? <SelectionMark checked={selected} />
+                          : current && <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${unsupportedReason ? 'bg-fg-faint' : 'bg-blue-500'}`} />}
                         <ViewportTooltip
                           visible={hoveredModel === key}
                           onDismiss={() => setHoveredModel((current) => current === key ? null : current)}
                           className="max-w-[300px] break-words whitespace-pre-wrap"
                         >
-                          {unsupportedReason ? `${model}\n${translateMessage(unsupportedReason)}` : model}
+                          {reason ? `${model}\n${reason}` : model}
                         </ViewportTooltip>
                       </button>
                     )
                   })}
+                  {(group.loading || group.failed) && (
+                    <p role="status" className="px-3 py-2 text-xs text-fg-muted">
+                      {t(group.loading ? 'modelListModal.fetchingModels' : 'modelListModal.couldNotFetchTheModelList')}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
-            {canSwitchProfile && (
+            {choosing && (
+              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-line px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <p className="text-fg-muted">{t('modelPicker.promptCount', { count: promptCount })} × {t('modelPicker.modelCount', { count: chosen.length })}</p>
+                  <p className="font-semibold text-fg-body">{t('modelPicker.jobCount', { count: promptCount * chosen.length })}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!chosen.length}
+                  onClick={() => applyComparison(chosen)}
+                  className="btn-primary shrink-0 rounded-lg px-3 py-2 font-semibold disabled:opacity-50"
+                >
+                  {t('modelPicker.useModels', { count: chosen.length })}
+                </button>
+              </div>
+            )}
+            {!choosing && canSwitchProfile && (
               <button
                 type="button"
                 onClick={() => {
@@ -249,5 +390,17 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
         )}
       </div>
     </div>
+  )
+}
+
+function SelectionMark({ checked, mixed = false }: { checked: boolean; mixed?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${checked || mixed ? 'border-blue-500 bg-blue-500 text-white' : 'border-fg-faint/50'}`}
+    >
+      {checked && <CheckIcon className="h-3 w-3" />}
+      {mixed && <span className="h-0.5 w-2 rounded bg-current" />}
+    </span>
   )
 }

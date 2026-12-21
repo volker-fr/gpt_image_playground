@@ -189,9 +189,12 @@ export interface BatchProgress {
   finished: number
 }
 
-export interface GalleryQueueRequest {
+export interface GalleryQueueTarget {
   profile: Omit<ApiProfile, 'apiKey' | 'providerDrafts'>
   customProvider?: CustomProviderDefinition
+}
+
+export type GalleryQueueRequest = {
   params: TaskParams
   inputImageUrls: (string | null)[]
   maskTargetImageId: string | null
@@ -201,7 +204,10 @@ export interface GalleryQueueRequest {
   batchLimit?: number
   favoriteCollectionId?: string | null
   retry?: { taskId: string; overwrite: boolean }
-}
+} & (
+  | (GalleryQueueTarget & { comparisonTargets?: never })
+  | { comparisonTargets: GalleryQueueTarget[]; profile?: never; customProvider?: never }
+)
 
 export interface GalleryQueueJob {
   id: string

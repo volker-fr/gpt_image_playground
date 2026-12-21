@@ -1,13 +1,17 @@
 import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect } from 'react'
 import { t, translateMessage, useLanguage } from '../lib/i18n'
 import { useStore, isRunningGalleryTask, submitTask, submitAgentMessage, stopAgentResponse } from '../store'
+import { orderImagesWithMaskFirst } from '../store/state'
 import { getInputImageProfile, isAgentTextModel, resolveImageSpec } from '../domain/image'
 import { createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile } from '../store/settingsSchema'
-import { getApiProfileModelGroups, getCustomProviderDefinition, resolveApiProfileModel } from '../providers/profileConfig'
+import { getApiProfileModelGroups, getCustomProviderDefinition, normalizeModelList, resolveApiProfileModel, splitModelList } from '../providers/profileConfig'
+import { findProviderAdapter } from '../providers/registry'
 import { getAgentTextModelUnsupportedReason, getHybridPreferredImageModel, getImageProfileUnsupportedReason } from '../lib/modelSupportHelpers'
 import { getInputImageUrls } from '../lib/inputImages'
 import { splitBatchPrompts } from '../lib/batchPrompts'
+import { modelComparisonKey, resolveModelComparisonTarget, type ModelComparisonTarget } from '../lib/modelComparison'
 import { suppressGlobalClicks } from '../lib/clickSuppression'
+import { isPresetProfileLocked } from '../lib/presetConfig'
 import { useTooltip } from '../hooks/useTooltip'
 import SizePickerModal from './SizePickerModal'
 import ViewportTooltip from './ViewportTooltip'
@@ -33,7 +37,7 @@ function useIsMobile() {
 }
 
 export default function InputBar() {
-  useLanguage()
+  const language = useLanguage()
   const prompt = useStore((s) => s.prompt)
   const appMode = useStore((s) => s.appMode)
   const inputImages = useStore((s) => s.inputImages)
@@ -62,6 +66,7 @@ export default function InputBar() {
   const [promptExpandedTop, setPromptExpandedTop] = useState(0)
   const [mobileCollapsed, setMobileCollapsed] = useState(false)
   const [showSizePicker, setShowSizePicker] = useState(false)
+  const [comparisonTargets, setComparisonTargets] = useState<ModelComparisonTarget[] | null>(null)
   const [showUploadMenu, setShowUploadMenu] = useState(false)
   const addImageTooltip = useTooltip({ enabled: () => !showUploadMenu })
   const [showAddImageUrls, setShowAddImageUrls] = useState(false)
@@ -131,9 +136,15 @@ export default function InputBar() {
   const isTemporarilyReusedProfile = activeProfile.id !== currentActiveProfile.id
   // Agent 模式和临时复用其他配置时只列出当前配置
   const canSwitchProfile = appMode === 'gallery' && !isTemporarilyReusedProfile
+  const showAllModelProfiles = settings.showAllProfilesInModelList
   const visibleModelGroups = useMemo(() => (
     getApiProfileModelGroups(settings, activeProfile.id, canSwitchProfile)
   ), [settings, activeProfile.id, canSwitchProfile])
+  const catalogProfiles = useMemo(() => settings.profiles.flatMap((profile) => {
+    if (!profile.apiKey || isPresetProfileLocked(profile.id) || !visibleModelGroups.some((group) => group.profileId === profile.id)) return []
+    const adapter = findProviderAdapter(settings, profile.provider)
+    return adapter?.features.modelList ? [{ profile, customProvider: adapter.customProvider }] : []
+  }), [settings, visibleModelGroups])
   const getModelUnsupportedReason = useCallback((profileId: string, model: string) => {
     const profile = settings.profiles.find((item) => item.id === profileId)
     if (!profile) return null
@@ -141,7 +152,10 @@ export default function InputBar() {
     if (appMode === 'agent' && settings.agentApiConfigMode !== 'hybrid') {
       return getAgentTextModelUnsupportedReason(profile, model, settings.agentApiConfigMode, customProvider)
     }
-    const resolved = resolveApiProfileModel(profile, model, customProvider)
+    const candidate = splitModelList(profile.model).includes(model)
+      ? profile
+      : { ...profile, model: normalizeModelList(`${profile.model}, ${model}`) }
+    const resolved = resolveApiProfileModel(candidate, model, customProvider)
     const reason = getImageProfileUnsupportedReason(resolved, { customProvider })
     if (reason) return reason
     if (appMode === 'agent' && settings.agentApiConfigMode === 'hybrid'
@@ -150,27 +164,26 @@ export default function InputBar() {
     }
     return null
   }, [settings, appMode])
-  const handleModelChange = useCallback((model: string) => {
-    // 临时复用其他配置时只切换本次复用的模型，不改动该配置记住的选择
-    if (isTemporarilyReusedProfile) {
-      setReusedTaskApiModel(model)
-      return
-    }
-    setSettings({
-      profiles: settings.profiles.map((profile) => profile.id === activeProfile.id ? { ...profile, selectedModel: model } : profile),
-    })
-  }, [activeProfile.id, isTemporarilyReusedProfile, setReusedTaskApiModel, setSettings, settings.profiles])
   const handleModelPick = useCallback((profileId: string, model: string) => {
-    if (!canSwitchProfile || profileId === activeProfile.id) {
-      handleModelChange(model)
-      return
+    const targetId = canSwitchProfile ? profileId : activeProfile.id
+    const profiles = useStore.getState().settings.profiles
+    const profile = profiles.find((item) => item.id === targetId)
+    if (!profile) return
+    const listed = splitModelList(profile.model).includes(model)
+    if (!listed && isPresetProfileLocked(profile.id)) return
+    if (appMode === 'gallery') setComparisonTargets(null)
+    const next = listed ? profile : { ...profile, model: normalizeModelList(`${profile.model}, ${model}`) }
+    if (!isTemporarilyReusedProfile) {
+      setSettings({
+        ...(canSwitchProfile && { activeProfileId: targetId }),
+        profiles: profiles.map((item) => item.id === targetId ? { ...next, selectedModel: model } : item),
+      })
+    } else {
+      // 临时复用保留配置记住的选择，但仍需保存供应商列表中选到的模型 ID
+      if (!listed) setSettings({ profiles: profiles.map((item) => item.id === targetId ? next : item) })
+      setReusedTaskApiModel(model)
     }
-    // 切换配置时一并记住该配置选中的模型
-    setSettings({
-      activeProfileId: profileId,
-      profiles: settings.profiles.map((profile) => profile.id === profileId ? { ...profile, selectedModel: model } : profile),
-    })
-  }, [activeProfile.id, canSwitchProfile, handleModelChange, setSettings, settings.profiles])
+  }, [activeProfile.id, appMode, canSwitchProfile, isTemporarilyReusedProfile, setSettings, setReusedTaskApiModel])
   const openApiSettings = useCallback(() => {
     setShowSettings(true, 'api')
   }, [setShowSettings])
@@ -179,13 +192,31 @@ export default function InputBar() {
     : null
   const activeAgentIsRunning = Boolean(activeAgentConversation?.rounds.some((round) => round.status === 'running'))
   const effectiveSettings = useMemo(() => createSettingsForApiProfile(settings, activeProfile), [settings, activeProfile])
-  const hasSubmitApiConfig = Boolean(activeProfile.apiKey)
+  const activeComparison = appMode === 'gallery' ? comparisonTargets : null
+  const hasSubmitApiConfig = Boolean(activeComparison || activeProfile.apiKey)
   const batchRunning = Boolean(batchProgress)
   const queueNextSubmission = appMode === 'gallery' && (galleryBusy || batchRunning)
   const hasMask = Boolean(maskDraft)
   const imageSpec = useMemo(() => resolveImageSpec(effectiveSettings, activeProfile, params, {
     inputImageCount: inputImages.length, inputImageUrls: appMode === 'gallery' ? getInputImageUrls(inputImages, imageSourceUrls) : undefined, hasMask, agent: appMode === 'agent', formatPolicy: 'draft',
   }), [effectiveSettings, activeProfile, params, inputImages, imageSourceUrls, hasMask, appMode])
+  const comparisonCandidates = useMemo(() => {
+    const candidates = new Map<string, ReturnType<typeof resolveModelComparisonTarget> & { target: ModelComparisonTarget }>()
+    if (appMode !== 'gallery') return candidates
+    const orderedImages = orderImagesWithMaskFirst(inputImages, maskDraft?.targetImageId)
+    const context = {
+      inputImageCount: orderedImages.length,
+      inputImageUrls: getInputImageUrls(orderedImages, imageSourceUrls),
+      hasMask,
+    }
+    for (const group of visibleModelGroups) {
+      for (const model of group.models) {
+        const target = { profileId: group.profileId, model }
+        candidates.set(modelComparisonKey(target), { ...resolveModelComparisonTarget(settings, target, params, context), target })
+      }
+    }
+    return candidates
+  }, [language, appMode, settings, visibleModelGroups, params, inputImages, imageSourceUrls, hasMask, maskDraft?.targetImageId])
   const unsupportedModelReason = useMemo(() => {
     if (appMode !== 'agent') return null
     const textProfile = getAgentTextApiProfile(settings)
@@ -206,9 +237,22 @@ export default function InputBar() {
     }
     return null
   }, [appMode, settings])
-  const maskDisabledReason = maskDraft ? imageSpec.output.maskDisabledReason : undefined
+  let comparisonError = null
+  let inputImageLimit = imageSpec.output.inputImageLimit
+  if (activeComparison) {
+    inputImageLimit = Infinity
+    for (const target of activeComparison) {
+      const candidate = comparisonCandidates.get(modelComparisonKey(target))
+      if (!candidate || candidate.error !== null) {
+        comparisonError = t('modelPicker.comparisonUnavailable', { model: target.model, reason: candidate?.error ?? t('modelPicker.modelUnavailable') })
+        inputImageLimit = imageSpec.output.inputImageLimit
+        break
+      }
+      inputImageLimit = Math.min(inputImageLimit, candidate.prepared.output.inputImageLimit)
+    }
+  }
+  const maskDisabledReason = maskDraft && (!activeComparison || comparisonError) ? imageSpec.output.maskDisabledReason : undefined
   const loadingImages = inputImages.some((img) => !img.dataUrl)
-  const inputImageLimit = imageSpec.output.inputImageLimit
   const inputLimitHint = inputImageLimit === 0
     ? t('inputBar.outputDoesNotSupportReferenceImagesRemove', { value: params.output_format.toUpperCase() })
     : t('inputBar.thisModelAcceptsUpToReferenceImages', { count: inputImageLimit })
@@ -216,17 +260,19 @@ export default function InputBar() {
   // 批量进行中始终在画廊显示入口，以便查看进度和停止
   const showBatch = appMode === 'gallery' && (settings.showBatchPrompt || batchRunning)
   const batchPromptCount = useMemo(() => batchEnabled ? splitBatchPrompts(prompt).length : 0, [batchEnabled, prompt])
+  const comparisonPromptCount = prompt.trim() ? Math.max(batchPromptCount, 1) : 0
+  const comparisonSendLabel = activeComparison ? t('modelPicker.sendJobs', { count: activeComparison.length * comparisonPromptCount }) : null
   const submitLabel = activeAgentIsRunning
     ? t('inputBar.stopGeneration')
     : queueNextSubmission ? t('galleryQueue.addToQueue')
     : maskDraft ? t('inputBar.editWithMask') : batchEnabled ? t('inputBar.generateBatch', { batchPromptCount }) : t('inputBar.generateImage')
-  const submitButtonAriaLabel = hasSubmitApiConfig || activeAgentIsRunning ? submitLabel : t('inputBar.configureApiFirst')
-  const submitValidationError = unsupportedModelReason ?? imageSpec.error
+  const submitButtonAriaLabel = hasSubmitApiConfig || activeAgentIsRunning ? (queueNextSubmission ? submitLabel : comparisonSendLabel ?? submitLabel) : t('inputBar.configureApiFirst')
+  const submitValidationError = activeComparison ? comparisonError : unsupportedModelReason ?? imageSpec.error
   const submitDisabledReason = !hasSubmitApiConfig ? t('inputBar.openSettingsInTheUpperRightCorner')
     : submitValidationError != null ? translateMessage(submitValidationError) : (loadingImages ? t('inputBar.loadingReferenceImages')
     : appMode === 'agent' && batchRunning ? t('inputBar.aGalleryBatchIsRunningWaitFor') : '')
   const canSubmit = Boolean(prompt.trim() && !activeAgentIsRunning && !submitDisabledReason)
-  const submitTooltipText = activeAgentIsRunning ? t('inputBar.stopGeneration') : submitDisabledReason
+  const submitTooltipText = activeAgentIsRunning ? t('inputBar.stopGeneration') : submitDisabledReason || comparisonSendLabel || ''
   const submitDisabled = hasSubmitApiConfig && !activeAgentIsRunning && !canSubmit
   const submitTooltip = useTooltip({
     showOnClick: submitDisabled && Boolean(submitTooltipText),
@@ -242,9 +288,12 @@ export default function InputBar() {
     if (appMode === 'agent') {
       void submitAgentMessage()
     } else {
-      void submitTask({ queue: true })
+      void submitTask({
+        queue: true,
+        comparison: activeComparison ? { targets: activeComparison, includeHiddenProfiles: showAllModelProfiles } : undefined,
+      })
     }
-  }, [appMode])
+  }, [appMode, activeComparison, showAllModelProfiles])
   const stopActiveAgentResponse = useCallback(() => {
     stopAgentResponse(activeAgentConversationId)
   }, [activeAgentConversationId])
@@ -252,8 +301,8 @@ export default function InputBar() {
   const autoSizeReason = imageSpec.controls.size.options?.[0]?.disabledReason
   const uploadImageTooltipText = t('inputBar.addImage')
   useEffect(() => {
-    if (Object.keys(imageSpec.draftChanges).length) setParams(imageSpec.draftChanges)
-  }, [imageSpec.draftChanges, setParams])
+    if (!activeComparison && Object.keys(imageSpec.draftChanges).length) setParams(imageSpec.draftChanges)
+  }, [activeComparison, imageSpec.draftChanges, setParams])
   // 输入栏卡片带 backdrop-blur，fixed 遮罩只能覆盖卡片内部，因此改为监听全局按下来关闭菜单，
   // 并吞掉随后的点击，避免关闭菜单时误触发外部按钮
   useEffect(() => {
@@ -485,6 +534,13 @@ export default function InputBar() {
                     canSwitchProfile={canSwitchProfile}
                     getUnsupportedReason={getModelUnsupportedReason}
                     onChange={handleModelPick}
+                    catalogProfiles={catalogProfiles}
+                    comparison={appMode === 'gallery' ? {
+                      candidates: comparisonCandidates,
+                      selected: activeComparison,
+                      promptCount: comparisonPromptCount,
+                      onChange: setComparisonTargets,
+                    } : undefined}
                     onOpenSettings={openApiSettings}
                   />
                 </div>

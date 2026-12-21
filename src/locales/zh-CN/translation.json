@@ -1253,6 +1253,19 @@
   },
   "modelPicker": {
     "addOtherProfilesToThisListIn": "在设置中把其他配置加入此列表",
+    "allCompatibleModels": "全部兼容模型",
+    "choose": "选择…",
+    "chooseModels": "选择模型",
+    "comparisonUnavailable": "{{model}}：{{reason}}。请重新选择模型。",
+    "currentModel": "当前",
+    "jobCount": "{{count}} 个任务",
+    "modelCount": "{{count}} 个模型",
+    "modelUnavailable": "模型在此列表中不可用",
+    "promptCount": "{{count}} 条提示词",
+    "selectAllCompatible": "全选兼容模型",
+    "sendJobs": "发送 {{count}} 个任务",
+    "submittingJobs": "正在提交 {{count}} 个任务",
+    "useModels": "使用 {{count}} 个模型",
     "model": "模型 {{value}}"
   },
   "numberParamInput": {
@@ -1809,7 +1822,7 @@
     "addedOutputImagesAsReferences": "已添加 {{count}} 张输出图到输入",
     "apiConfigurationUnavailable": "找不到 API 配置",
     "batchComplete": "批量生成完成",
-    "batchStoppedAfterSubmittingOfPromptsStarted": "已停止批量提交，共提交 {{started}} / {{count}} 条，已开始的任务会继续完成",
+    "batchStoppedAfterSubmittingOfPromptsStarted": "已停止批量提交，已提交 {{started}} / {{count}} 个任务，已开始的任务会继续完成",
     "batchSubmitted": "批量提交结束",
     "cancelSubmission": "放弃提交",
     "completeTheApiConfigurationFirst": "请先完善请求 API 配置：{{profileError}}",

@@ -6,6 +6,7 @@ import { ensureImageCached, getCachedImage } from '../../lib/imageCache'
 import { isPrivacyHiddenTask } from '../../lib/privacyMode'
 import { getTaskPromptText, stripImageMentionMarkers } from '../../lib/promptImageMentions'
 import { isRunningGalleryTask, useStore } from '../../store'
+import { getTaskApiProfileName } from '../../store/helpers'
 import { ChevronDownIcon, ChevronRightIcon, DragHandleIcon, TrashIcon } from '../icons'
 import type { GalleryQueueJob } from '../../types'
 import { deleteGalleryJob, moveGalleryJob } from '../../runtime/galleryQueue'
@@ -63,9 +64,10 @@ export default function GalleryQueue() {
   const rows = [...running, ...visible.map((job) => ({
     id: job.id,
     prompt: job.prompts[0],
-    model: job.model,
+    model: job.request.comparisonTargets ? t('modelPicker.modelCount', { count: job.request.comparisonTargets.length }) : job.model,
     running: job.running,
-    taskId: job.prompts.length === 1 ? linkedTasks.get(job.taskIds[0] ?? '')?.id : undefined,
+    taskId: job.prompts.length === 1 && (job.request.comparisonTargets?.length ?? 1) === 1
+      ? linkedTasks.get(job.taskIds[0] ?? '')?.id : undefined,
     job,
   }))]
   const close = () => {
@@ -178,16 +180,33 @@ export default function GalleryQueue() {
                 {job && expandedId === id && (
                   <div className="space-y-2 rounded-lg bg-fill px-2 py-2">
                     {job.prompts.map((text, idx) => {
-                      const task = linkedTasks.get(job.taskIds[idx] ?? '')
+                      const targetCount = job.request.comparisonTargets?.length ?? 1
+                      const results = Array.from({ length: targetCount }, (_, targetIdx) =>
+                        linkedTasks.get(job.taskIds[idx * targetCount + targetIdx] ?? '')).filter((task) => task !== undefined)
                       return (
                         <div key={idx} className="flex items-start gap-2">
                           <p data-selectable-text className="min-w-0 flex-1 whitespace-pre-wrap break-words text-fg-body">
                             {getTaskPromptText(text, job.inputImages.length)}
                           </p>
-                          {task && (
-                            <button type="button" className="shrink-0 rounded px-1.5 text-tone-blue hover:bg-fill-hover" onClick={() => openTask(task.id)}>
-                              {t('galleryQueue.openTask')}
-                            </button>
+                          {results.length > 0 && (
+                            <div className="flex max-w-[48%] shrink-0 flex-col items-end">
+                              {results.map((task) => {
+                                const label = job.request.comparisonTargets
+                                  ? [task.apiModel, task.apiProfileName && getTaskApiProfileName(task)].filter(Boolean).join(' · ')
+                                  : t('galleryQueue.openTask')
+                                return (
+                                  <button
+                                    key={task.id}
+                                    type="button"
+                                    aria-label={job.request.comparisonTargets ? `${t('galleryQueue.openTask')} · ${label}` : undefined}
+                                    className="max-w-full truncate rounded px-1.5 text-tone-blue hover:bg-fill-hover"
+                                    onClick={() => openTask(task.id)}
+                                  >
+                                    {label}
+                                  </button>
+                                )
+                              })}
+                            </div>
                           )}
                         </div>
                       )

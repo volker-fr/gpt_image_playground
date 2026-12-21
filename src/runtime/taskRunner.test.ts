@@ -4,6 +4,7 @@ import type { TaskRecord } from '../types'
 import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { prepareImageRequest } from '../domain/image'
+import * as canvasImage from '../lib/canvasImage'
 import { getSelectedImageMentionLabel } from '../lib/promptImageMentions'
 import { hasInterruptibleOperations } from '../lib/dataOperations'
 import { ALL_FAVORITES_COLLECTION_ID } from '../lib/favoriteState'
@@ -11,7 +12,10 @@ import { getTaskOutputSlots } from '../lib/taskState'
 import { FetchConnectError } from '../lib/platform'
 import { setLanguage } from '../lib/i18n'
 
-vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
+vi.mock('../lib/db', async (importOriginal) => ({
+  ...(await import('../test/storeTestHarness')).dbMock,
+  hashDataUrlSync: (await importOriginal<typeof import('../lib/db')>()).hashDataUrlSync,
+}))
 vi.mock('../providers/registry', async (importOriginal) => ({
   ...await importOriginal<typeof import('../providers/registry')>(),
   ...(await import('../test/storeTestHarness')).registryMock,
@@ -1449,6 +1453,117 @@ describe('client connection errors', () => {
     const error = useStore.getState().tasks[0].error!
     if (hinted) expect(error.startsWith(`${reason}\n提示：请求等待约 60 秒后被断开`)).toBe(true)
     else expect(error).toBe(reason)
+  })
+})
+
+describe('Gallery model comparison submission', () => {
+  const first = createDefaultOpenAIProfile({
+    id: 'comparison-a', name: 'First', baseUrl: 'https://first.example.com/v1', apiKey: 'test-key',
+    model: 'gpt-image-2, alternate-a', selectedModel: 'alternate-a',
+  })
+  const second = createDefaultOpenAIProfile({
+    id: 'comparison-b', name: 'Second', baseUrl: 'https://second.example.com/v1', apiKey: 'test-key', model: 'gpt-image-2',
+  })
+  const comparison = {
+    includeHiddenProfiles: true,
+    targets: [
+      { profileId: first.id, model: 'gpt-image-2' },
+      { profileId: second.id, model: 'gpt-image-2' },
+    ],
+  }
+
+  beforeEach(async () => {
+    await resetStoreTestState({
+      appMode: 'gallery',
+      settings: normalizeSettings({
+        profiles: [first, second], activeProfileId: first.id, clearInputAfterSubmit: false, batchPromptMode: 'queue',
+      }),
+      params: { ...DEFAULT_PARAMS },
+      prompt: 'first',
+      showToast: vi.fn(),
+    })
+    vi.mocked(callImageApi).mockResolvedValue({ images: [] })
+  })
+
+  it('runs the prompt-major cross-product with each resolved model and preserves the Gallery draft', async () => {
+    const active = useStore.getState()
+    const provider = { id: 'custom-comparison', name: 'Comparison', submit: { path: 'generate', body: { n: '$params.n' } },
+      capabilityRules: [{ params: { n: { max: 1 } } }] }
+    useStore.setState({
+      settings: normalizeSettings({
+        ...active.settings, profiles: [first, { ...second, provider: provider.id }], customProviders: [provider],
+        showBatchPrompt: true, batchPromptEnabled: true,
+      }),
+      prompt: 'first\n\n\nsecond',
+      params: { ...DEFAULT_PARAMS, n: 2 },
+    })
+    const { settings, params, prompt } = useStore.getState()
+    const ids = await submitTask({ comparison })
+    expect(ids).toHaveLength(4)
+    const requests = vi.mocked(callImageApi).mock.calls.map(([opts]) => [opts.prompt, opts.settings.activeProfileId, opts.settings.model, opts.params.n])
+    expect(requests).toEqual([
+      ['first', first.id, 'gpt-image-2', 2], ['first', second.id, 'gpt-image-2', 1],
+      ['second', first.id, 'gpt-image-2', 2], ['second', second.id, 'gpt-image-2', 1],
+    ])
+    const tasks = useStore.getState().tasks
+    expect(ids.map((id) => tasks.find((task) => task.id === id)).map((task) => [task?.apiProfileId, task?.apiModel, task?.params.n]))
+      .toEqual([[first.id, 'gpt-image-2', 2], [second.id, 'gpt-image-2', 1], [first.id, 'gpt-image-2', 2], [second.id, 'gpt-image-2', 1]])
+    expect(useStore.getState()).toMatchObject({ prompt, params, batchProgress: null })
+    expect(useStore.getState().settings).toBe(settings)
+  })
+
+  it.each([
+    ['removed model', { model: 'replacement' }, null, true],
+    ['missing key', { apiKey: '' }, null, true],
+    ['references added', {}, { input_image_count: { max: 0 } }, true],
+    ['profile hidden', {}, null, false],
+  ] as const)('blocks the entire comparison if it becomes invalid because of %s', async (_case, patch, limitations, includeHiddenProfiles) => {
+    const profile = { ...second, ...patch, ...(limitations && { provider: 'custom-comparison' }) }
+    useStore.setState({
+      settings: normalizeSettings({
+        ...useStore.getState().settings, profiles: [first, profile],
+        customProviders: limitations ? [{
+          id: 'custom-comparison', name: 'Comparison', submit: { path: 'generate' }, capabilityRules: [{ params: limitations }],
+        }] : [],
+      }),
+      inputImages: limitations ? [imageA] : [],
+    })
+
+    expect(await submitTask({ comparison: { ...comparison, includeHiddenProfiles } })).toEqual([])
+    expect(callImageApi).not.toHaveBeenCalled()
+    expect(useStore.getState().tasks).toEqual([])
+    expect(useStore.getState().prompt).toBe('first')
+    expect(useStore.getState().showToast).toHaveBeenCalledWith(expect.stringContaining('gpt-image-2'), 'error')
+  })
+
+  it('keeps the chosen targets when resuming a full mask confirmation and clears the submitted draft when configured', async ({ onTestFinished }) => {
+    const coverage = vi.spyOn(canvasImage, 'validateMaskMatchesImage').mockResolvedValue('full')
+    onTestFinished(() => coverage.mockRestore())
+    const maskDraft = { targetImageId: imageA.id, maskDataUrl: 'data:image/png;base64,mask', updatedAt: 1 }
+    await putImage(imageA)
+    useStore.setState({
+      settings: { ...useStore.getState().settings, clearInputAfterSubmit: true },
+      inputImages: [imageA], maskDraft,
+    })
+
+    expect(await submitTask({ comparison })).toEqual([])
+    expect(callImageApi).not.toHaveBeenCalled()
+    const confirm = useStore.getState().confirmDialog?.action
+    expect(confirm).toBeTypeOf('function')
+    confirm?.()
+    await vi.waitFor(() => expect(callImageApi).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(useStore.getState().batchProgress).toBeNull())
+    expect(useStore.getState().tasks.map((task) => [task.apiProfileId, task.apiModel, task.maskTargetImageId]))
+      .toEqual([[second.id, 'gpt-image-2', imageA.id], [first.id, 'gpt-image-2', imageA.id]])
+    expect(useStore.getState()).toMatchObject({ prompt: '', inputImages: [], maskDraft: null })
+  })
+
+  it('uses the active profile and its own selected model outside comparison', async () => {
+    expect(await submitTask()).toHaveLength(1)
+    expect(callImageApi).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      settings: expect.objectContaining({ activeProfileId: first.id, model: 'alternate-a' }),
+    }))
+    expect(useStore.getState().tasks[0]).toMatchObject({ apiProfileId: first.id, apiModel: 'alternate-a' })
   })
 })
 

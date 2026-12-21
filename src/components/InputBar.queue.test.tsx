@@ -4,8 +4,8 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
-import { putImage } from '../lib/db'
-import { readGalleryQueue } from '../lib/galleryQueueStorage'
+import { putImage, putTask } from '../lib/db'
+import { readGalleryQueue, writeGalleryQueue } from '../lib/galleryQueueStorage'
 import { clearGalleryQueue, deleteGalleryJob, loadGalleryQueue, resumeGalleryQueue } from '../runtime/galleryQueue'
 import { setLanguage } from '../lib/i18n'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
@@ -423,6 +423,87 @@ describe('Gallery job queue', () => {
       await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(0))
     })
     expect(requests.mock.calls.map(([, init]) => JSON.parse(init?.body as string).prompt)).toEqual(reordered)
+  })
+
+  it('resumes a persisted comparison by prompt and model without repeating a dispatched result', async ({ onTestFinished }) => {
+    const { container } = await setup(onTestFinished, true)
+    const blocker = deferred<Response>()
+    const last = deferred<Response>()
+    const requests = vi.fn<typeof globalThis.fetch>()
+      .mockReturnValueOnce(blocker.promise)
+      .mockImplementation(async (_input, init) => {
+        const { prompt, model } = JSON.parse(init?.body as string)
+        return prompt === 'Second comparison prompt' && model === 'gpt-image-2.6' ? last.promise : result()
+      })
+    vi.stubGlobal('fetch', (...args: Parameters<typeof fetch>) => args[1]?.method === 'POST'
+      ? requests(...args) : Promise.resolve(Response.json({ data: [] })))
+    const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+
+    await act(async () => {
+      useStore.getState().setSettings({ batchPromptMode: 'queue' })
+      useStore.getState().setPrompt('Blocker')
+    })
+    await act(async () => {
+      button('Generate batch (1)').click()
+      await vi.waitFor(() => expect(requests).toHaveBeenCalledOnce())
+    })
+    act(() => {
+      useStore.getState().setPrompt('First comparison prompt\n\n\nSecond comparison prompt')
+      button('Model gpt-image-2').click()
+    })
+    act(() => button('Choose models').click())
+    act(() => {
+      const option = Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]'))
+        .find((el) => el.textContent === 'gpt-image-2.6')!
+      option.click()
+    })
+    act(() => Array.from(container.querySelectorAll('button')).find((el) => el.textContent === 'Use 2 models')!.click())
+    await act(async () => {
+      button('Add to queue').click()
+      await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(2))
+    })
+
+    const saved = (await readGalleryQueue()).jobs.find((job) => job.prompts[0] === 'First comparison prompt')!
+    expect(saved.prompts).toEqual(['First comparison prompt', 'Second comparison prompt'])
+    expect(saved.request.profile).toBeUndefined()
+    expect(saved.request.comparisonTargets?.map(({ profile }) => profile.model)).toEqual(['gpt-image-2', 'gpt-image-2.6'])
+    expect(JSON.stringify(saved.request)).not.toContain('apiKey')
+    const dispatched = task({
+      id: 'already-dispatched', prompt: saved.prompts[0], apiProfileId: 'mock', apiModel: 'gpt-image-2',
+      galleryQueueJobId: saved.id, galleryQueuePromptIndex: 0,
+    })
+    await putTask(dispatched)
+    await writeGalleryQueue((queue) => ({
+      ...queue, jobs: queue.jobs.map((job) => job.id === saved.id ? { ...job, taskIds: { 0: dispatched.id } } : job),
+    }))
+    await act(async () => {
+      await loadGalleryQueue()
+      resumeGalleryQueue()
+      blocker.resolve(result())
+      await vi.waitFor(() => expect(requests).toHaveBeenCalledTimes(4))
+    })
+    expect(requests.mock.calls.slice(1).map(([, init]) => {
+      const { prompt, model } = JSON.parse(init?.body as string)
+      return [prompt, model]
+    })).toEqual([
+      ['First comparison prompt', 'gpt-image-2.6'],
+      ['Second comparison prompt', 'gpt-image-2'],
+      ['Second comparison prompt', 'gpt-image-2.6'],
+    ])
+
+    const queue = container.querySelector('[aria-label="Job queue"]')!
+    act(() => queue.querySelector<HTMLButtonElement>('button')!.click())
+    act(() => queue.querySelector<HTMLButtonElement>('li > div > button')!.click())
+    const prompts = Array.from(queue.querySelectorAll('p[data-selectable-text]'))
+    expect(prompts.map((el) => el.parentElement?.querySelectorAll('button').length)).toEqual([2, 2])
+    act(() => prompts[1].parentElement!.querySelector<HTMLButtonElement>('button')!.click())
+    const opened = useStore.getState().tasks.find((item) => item.id === useStore.getState().detailTaskId)
+    expect(opened).toMatchObject({ prompt: 'Second comparison prompt', apiModel: 'gpt-image-2' })
+
+    await act(async () => {
+      last.resolve(result())
+      await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(0))
+    })
   })
 
   it('deletes a waiting job from the saved queue and skips it during execution', async ({ onTestFinished }) => {

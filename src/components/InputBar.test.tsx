@@ -7,6 +7,7 @@ import { DEFAULT_PARAMS, type TaskRecord } from '../types'
 import { submitTask, useStore } from '../store'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { createDefaultFalProfile, createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { callImageApi, fetchProviderModels } from '../providers/registry'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { getImageModelFields } from '../domain/image'
 import InputBar from './InputBar'
@@ -20,6 +21,7 @@ vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMo
 vi.mock('../providers/registry', async (importOriginal) => ({
   ...await importOriginal<typeof import('../providers/registry')>(),
   ...(await import('../test/storeTestHarness')).registryMock,
+  fetchProviderModels: vi.fn(async () => []),
 }))
 
 vi.mock('../lib/canvasImage', async (importOriginal) => ({
@@ -87,19 +89,25 @@ describe('参考图超限提示', () => {
   })
 
   it.each([
-    { mode: '生成', reuse: false },
-    { mode: '临时复用配置编辑', reuse: true },
-  ])('折叠移动端参数后可切换模型并提交$mode', async ({ reuse }) => {
+    { mode: '生成', reuse: false, discover: false },
+    { mode: '临时复用配置编辑', reuse: true, discover: false },
+    { mode: '生成（供应商模型列表）', reuse: false, discover: true },
+    { mode: '临时复用配置编辑（供应商模型列表）', reuse: true, discover: true },
+  ])('折叠移动端参数后可切换模型并提交$mode', async ({ reuse, discover }) => {
     const initialModel = 'gpt-image-2'
     const chosenModel = 'gpt-image-2.6-sunburst'
     const first = createDefaultOpenAIProfile({ id: 'first', name: 'First profile', apiKey: 'test-key', model: initialModel, showInModelList: true })
     const second = createDefaultOpenAIProfile({
       id: 'second', name: 'Second profile', apiKey: 'other-key',
-      model: `${initialModel}, ${chosenModel}`, selectedModel: initialModel, showInModelList: true,
+      model: discover ? initialModel : `${initialModel}, ${chosenModel}`, selectedModel: initialModel, showInModelList: !discover,
     })
     const inputImages = reuse ? [{ id: 'reference-for-edit', dataUrl: 'data:image/png;base64,aW1hZ2U=' }] : []
     const prompt = reuse ? 'Edit this image' : 'Generate an image'
     for (const image of inputImages) await putImage({ ...image, source: 'upload', createdAt: 1 })
+    vi.mocked(callImageApi).mockClear()
+    vi.mocked(fetchProviderModels).mockClear()
+    vi.mocked(fetchProviderModels).mockImplementation(async (profile) => discover && profile.id === second.id
+      ? [initialModel, chosenModel, 'dall-e-2'] : [])
     act(() => useStore.setState({
       settings: normalizeSettings({ ...DEFAULT_SETTINGS, activeProfileId: first.id, profiles: [first, second], reuseTaskApiProfileTemporarily: true }),
       reusedTaskApiProfileId: reuse ? second.id : null,
@@ -116,15 +124,24 @@ describe('参考图超限提示', () => {
     const trigger = picker.querySelector('button')!
     expect(trigger.textContent).toContain(initialModel)
 
-    act(() => trigger.click())
+    await act(async () => trigger.click())
     const search = picker.querySelector('input')!
     expect(document.activeElement).toBe(search)
     act(() => { search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
     expect(document.activeElement).toBe(trigger)
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
 
-    act(() => trigger.click())
+    await act(async () => trigger.click())
     expect(picker.textContent?.includes(first.name)).toBe(!reuse)
+    if (discover) {
+      if (!reuse) {
+        expect(picker.textContent).not.toContain(second.name)
+        await act(async () => useStore.getState().setSettings({ showAllProfilesInModelList: true }))
+      }
+      expect(vi.mocked(fetchProviderModels).mock.calls.some(([profile]) => profile.id === second.id)).toBe(true)
+      const legacy = Array.from(picker.querySelectorAll('button')).find((button) => button.textContent === 'dall-e-2')
+      expect(legacy?.getAttribute('aria-disabled')).toBe('true')
+    }
     const option = Array.from(picker.querySelectorAll('button')).find((button) => button.textContent === chosenModel)!
     act(() => option.click())
     expect(document.activeElement).toBe(trigger)
@@ -135,8 +152,16 @@ describe('参考图超限提示', () => {
 
     const submit = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
     expect(submit.disabled).toBe(false)
+    const actualStore = await vi.importActual<typeof import('../store')>('../store')
+    vi.mocked(submitTask).mockImplementationOnce(actualStore.submitTask)
     await act(async () => submit.click())
-    expect(submitTask).toHaveBeenCalledWith({ queue: true })
+    expect(callImageApi).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(callImageApi).mock.calls[0][0]).toMatchObject({
+      settings: { model: chosenModel, apiKey: second.apiKey },
+      prompt,
+      inputImageDataUrls: inputImages.map((image) => image.dataUrl),
+    })
+    expect(useStore.getState().tasks[0]).toMatchObject({ apiModel: chosenModel, apiProfileId: second.id, prompt })
   })
 
   it('按单项声明在 Grok 面板显示水印和图片搜索', ({ onTestFinished }) => {

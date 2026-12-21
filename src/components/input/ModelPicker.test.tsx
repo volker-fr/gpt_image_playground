@@ -3,6 +3,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { modelComparisonKey } from '../../lib/modelComparison'
 import { setLanguage } from '../../lib/i18n'
 import { createDefaultOpenAIProfile, getApiProfileModelGroups } from '../../providers/profileConfig'
 import ModelPicker from './ModelPicker'
@@ -237,5 +238,98 @@ describe('模型列表交互', () => {
     })
     dispatch(Array.from(container.querySelectorAll('button'))[1], 'click')
     expect(onChange).toHaveBeenCalledExactlyOnceWith('a', 'good-1')
+  })
+})
+
+describe('Gallery model comparison', () => {
+  let container: HTMLDivElement
+  let root: Root
+  const first = { profileId: 'a', model: 'shared' }
+  const second = { profileId: 'b', model: 'shared' }
+  const unsupported = { profileId: 'b', model: 'text-to-image' }
+  const onChange = vi.fn()
+  const onCompare = vi.fn()
+  const groups = [
+    { profileId: 'a', name: 'A', provider: 'openai', providerLabel: 'OpenAI', models: ['shared'] },
+    { profileId: 'b', name: 'B', provider: 'openai', providerLabel: 'OpenAI', models: ['shared', 'text-to-image'] },
+  ] as const
+  const render = (selected: typeof first[] | null = null) => {
+    act(() => root.render(<ModelPicker
+      value={first.model}
+      activeProfileId={first.profileId}
+      canSwitchProfile
+      groups={groups.map((group) => ({ ...group, models: [...group.models] }))}
+      onChange={onChange}
+      onOpenSettings={vi.fn()}
+      comparison={{
+        selected, onChange: onCompare, promptCount: 2,
+        candidates: new Map([
+          [modelComparisonKey(first), { target: first, error: null }],
+          [modelComparisonKey(second), { target: second, error: null }],
+          [modelComparisonKey(unsupported), { target: unsupported, error: 'No image input' }],
+        ]),
+      }}
+    />))
+  }
+  const click = (el: HTMLElement) => act(() => el.click())
+  const button = (label: string) => Array.from(container.querySelectorAll('button'))
+    .find((el) => el.getAttribute('aria-label') === label || el.textContent?.startsWith(label))!
+  const modelChecks = () => Array.from(container.querySelectorAll<HTMLElement>('[role="checkbox"]')).slice(1)
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    setLanguage('en')
+    onChange.mockClear()
+    onCompare.mockClear()
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    render()
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+    setLanguage('zh-CN')
+    vi.unstubAllGlobals()
+  })
+
+  it('uses all scoped compatible configured models despite search', () => {
+    click(button('Model shared'))
+    const search = container.querySelector('input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'text-to-image')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(button('All compatible models').textContent).toContain('2 models · 4 jobs')
+    click(button('All compatible models'))
+    expect(onCompare).toHaveBeenCalledExactlyOnceWith([first, second])
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('prechecks the current model, permits its removal, and restores the applied subset when reopened', () => {
+    click(button('Model shared'))
+    click(button('Choose models'))
+    const [current, other, disabled] = modelChecks()
+    expect(current.textContent).toContain('Current')
+    expect(current.getAttribute('aria-checked')).toBe('true')
+    expect(disabled.getAttribute('aria-disabled')).toBe('true')
+    expect(disabled.textContent).toContain('No image input')
+    click(disabled)
+    expect(disabled.getAttribute('aria-checked')).toBe('false')
+    click(current)
+    click(other)
+    expect(container.textContent).toContain('2 prompts × 1 model')
+    expect(container.textContent).toContain('2 jobs')
+    click(button('Use 1 model'))
+    expect(onCompare).toHaveBeenCalledExactlyOnceWith([second])
+    expect(onChange).not.toHaveBeenCalled()
+
+    render([second])
+    click(button('1 model'))
+    click(button('Choose models'))
+    expect(modelChecks().map((el) => el.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
+    click(button('Select all compatible'))
+    expect(modelChecks().map((el) => el.getAttribute('aria-checked'))).toEqual(['true', 'true', 'false'])
   })
 })

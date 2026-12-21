@@ -1,17 +1,18 @@
-import type { ApiProfile, AppSettings, GalleryQueueJob, GalleryQueueRequest, InputImage, TaskRecord } from '../types'
+import type { ApiProfile, AppSettings, GalleryQueueJob, GalleryQueueTarget, InputImage, TaskParams, TaskRecord } from '../types'
 import { createSettingsForApiProfile, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
-import { getCustomProviderDefinition, getProfileById, splitModelList, validateApiProfile } from '../providers/profileConfig'
+import { getApiProfileModelGroups, getCustomProviderDefinition, getProfileById, splitModelList, validateApiProfile } from '../providers/profileConfig'
 import { isPresetConfigOnlyEnabled, isPresetProfile } from '../lib/presetConfig'
 import { remapImageMentionsForOrder, replaceImageMentionsForApi } from '../lib/promptImageMentions'
 import { getAllTasks, hashDataUrlSync, storeImage } from '../lib/db'
 import { callImageApi } from '../providers/registry'
 import { IMAGE_FETCH_CORS_HINT } from '../providers/imagePipeline'
-import { resolveImageSpec, prepareImageRequest, usesResponsesApi } from '../domain/image'
+import { getInputImageProfile, resolveImageSpec, prepareImageRequest, usesResponsesApi } from '../domain/image'
 import { getImageProfileUnsupportedReason } from '../lib/modelSupportHelpers'
 import { validateMaskMatchesImage } from '../lib/canvasImage'
 import { getInputImageUrls, persistTaskInputImages, toReferenceImage } from '../lib/inputImages'
 import { orderInputImagesForMask } from '../lib/mask'
 import { runWithConcurrency, splitBatchPrompts } from '../lib/batchPrompts'
+import { modelComparisonKey, resolveModelComparisonTarget, type ModelComparisonTarget } from '../lib/modelComparison'
 import { cacheImage, deleteCachedImage, ensureImageCached } from '../lib/imageCache'
 import { syncActiveInputDraft } from '../lib/inputDraftState'
 import { hashEntity } from '../lib/syncModel'
@@ -41,6 +42,7 @@ function getGalleryRequestKey(
     batchLimit?: number
     overwriteTaskId?: string
     favoriteCollectionIds?: string[]
+    comparison?: { targets: GalleryQueueTarget[]; params: TaskParams }
   },
 ) {
   return hashEntity({
@@ -65,7 +67,7 @@ function reserveGallerySubmission() {
   return { previous, release }
 }
 
-function getQueuedProfile(profile: ApiProfile): GalleryQueueRequest['profile'] {
+function getQueuedProfile(profile: ApiProfile): GalleryQueueTarget['profile'] {
   const { apiKey, providerDrafts, ...snapshot } = profile
   return snapshot
 }
@@ -145,6 +147,7 @@ type SubmitOptions = {
   useCurrentApiProfileWhenReusedMissing?: boolean
   input?: SubmitInput
   queue?: boolean
+  comparison?: { targets: ModelComparisonTarget[]; includeHiddenProfiles: boolean }
 }
 
 /** 提交新任务，返回已开始的任务 id；排队或批量提交时等待任务结束 */
@@ -154,7 +157,8 @@ export function submitTask(options: SubmitOptions = {}): Promise<string[]> {
 
 async function submitTaskFromState(state: AppState, options: SubmitOptions): Promise<string[]> {
   const { showToast, setConfirmDialog } = state
-  const input = options.input
+  const { input, comparison } = options
+  if (comparison && (input || state.appMode !== 'gallery' || !comparison.targets.length)) return []
   const settings = input?.settings ?? state.settings
   const prompt = input ? input.prompts[0] ?? '' : state.prompt
   const inputImages = input?.inputImages ?? state.inputImages
@@ -165,7 +169,7 @@ async function submitTaskFromState(state: AppState, options: SubmitOptions): Pro
 
   const normalizedSettings = input?.settings ?? normalizeSettings(settings)
   let activeProfile = getActiveApiProfile(settings)
-  if (normalizedSettings.reuseTaskApiProfileTemporarily && (reusedTaskApiProfileId || reusedTaskApiProfileMissing)) {
+  if (!comparison && normalizedSettings.reuseTaskApiProfileTemporarily && (reusedTaskApiProfileId || reusedTaskApiProfileMissing)) {
     const reusedProfile = getProfileById(normalizedSettings, reusedTaskApiProfileId, reusedTaskApiModel)
     if (!reusedProfile) {
       if (options.useCurrentApiProfileWhenReusedMissing) {
@@ -189,17 +193,19 @@ async function submitTaskFromState(state: AppState, options: SubmitOptions): Pro
   }
 
   const customProvider = getCustomProviderDefinition(normalizedSettings, activeProfile.provider)
-  const profileError = validateApiProfile(activeProfile, customProvider)
-  if (profileError) {
-    showToast(t('taskRunner.completeTheApiConfigurationFirst', { profileError: translateMessage(profileError) }), 'error')
-    useStore.getState().setShowSettings(true)
-    return []
-  }
+  if (!comparison) {
+    const profileError = validateApiProfile(activeProfile, customProvider)
+    if (profileError) {
+      showToast(t('taskRunner.completeTheApiConfigurationFirst', { profileError: translateMessage(profileError) }), 'error')
+      useStore.getState().setShowSettings(true)
+      return []
+    }
 
-  const unsupportedReason = getImageProfileUnsupportedReason(activeProfile, { customProvider })
-  if (unsupportedReason) {
-    showToast(unsupportedReason, 'error')
-    return []
+    const unsupportedReason = getImageProfileUnsupportedReason(activeProfile, { customProvider })
+    if (unsupportedReason) {
+      showToast(unsupportedReason, 'error')
+      return []
+    }
   }
 
   if (!prompt.trim()) {
@@ -218,10 +224,42 @@ async function submitTaskFromState(state: AppState, options: SubmitOptions): Pro
     }
   }
   const inputImageUrls = input?.inputImageUrls ?? getInputImageUrls(orderedInputImages, state.imageSourceUrls)
+  const context = { inputImageCount: orderedInputImages.length, inputImageUrls, hasMask: Boolean(maskDraft), formatPolicy: 'draft' as const }
+  let firstPrepared: ReturnType<typeof resolveImageSpec> | undefined
+  let comparisonTargets: GalleryQueueTarget[] | undefined
+  if (comparison) {
+    const currentProfile = getInputImageProfile({ ...state, settings: normalizedSettings })
+    const groups = getApiProfileModelGroups(
+      { ...normalizedSettings, showAllProfilesInModelList: comparison.includeHiddenProfiles },
+      currentProfile.id, currentProfile.id === activeProfile.id,
+    )
+    comparisonTargets = []
+    const seen = new Set<string>()
+    for (const target of comparison.targets) {
+      const key = modelComparisonKey(target)
+      if (seen.has(key)) continue
+      seen.add(key)
+      const inScope = groups.some((group) => group.profileId === target.profileId && group.models.includes(target.model))
+      const resolved = inScope
+        ? resolveModelComparisonTarget(normalizedSettings, target, state.params, context)
+        : { error: t('modelPicker.modelUnavailable') }
+      if (resolved.error !== null) {
+        showToast(t('modelPicker.comparisonUnavailable', { model: target.model, reason: resolved.error }), 'error')
+        return []
+      }
+      if (!firstPrepared) {
+        activeProfile = resolved.profile
+        firstPrepared = resolved.prepared
+      }
+      comparisonTargets.push({
+        profile: getQueuedProfile(resolved.profile),
+        customProvider: getCustomProviderDefinition(normalizedSettings, resolved.profile.provider) ?? undefined,
+      })
+    }
+  }
+
   const requestSettings = createSettingsForApiProfile(normalizedSettings, activeProfile)
-  const prepared = input?.prepared ?? resolveImageSpec(requestSettings, activeProfile, state.params, {
-    inputImageCount: orderedInputImages.length, inputImageUrls, hasMask: Boolean(maskDraft), formatPolicy: 'draft',
-  })
+  const prepared = input?.prepared ?? firstPrepared ?? resolveImageSpec(requestSettings, activeProfile, state.params, context)
   if (prepared.error) {
     showToast(prepared.error, 'error')
     return []
@@ -230,7 +268,7 @@ async function submitTaskFromState(state: AppState, options: SubmitOptions): Pro
   const batchPrompts = input && input.prompts.length > 1
     ? input.prompts
     : normalizedSettings.showBatchPrompt && normalizedSettings.batchPromptEnabled ? splitBatchPrompts(prompt) : []
-  const queue = options.queue && !input
+  const queue = (options.queue || comparisonTargets) && !input
   if (!queue && useStore.getState().batchProgress) {
     showToast(t('taskRunner.waitForTheCurrentBatchToFinish'), 'error')
     return []
@@ -239,7 +277,8 @@ async function submitTaskFromState(state: AppState, options: SubmitOptions): Pro
   const prompts = batchPrompts.length ? batchPrompts : [prompt.trim()]
   const batchLimit = normalizedSettings.batchPromptMode === 'queue'
     ? 1
-    : normalizedSettings.batchPromptConcurrencyLimited ? normalizedSettings.batchPromptConcurrency : batchPrompts.length
+    : normalizedSettings.batchPromptConcurrencyLimited ? normalizedSettings.batchPromptConcurrency : prompts.length * (comparisonTargets?.length ?? 1)
+  const queuedBatchLimit = batchPrompts.length || comparisonTargets ? batchLimit : undefined
   const queuedAt = Date.now()
   const run = async () => {
     const reservation = queue ? reserveGallerySubmission() : null
@@ -257,7 +296,8 @@ async function submitTaskFromState(state: AppState, options: SubmitOptions): Pro
             confirmText: t('taskRunner.continue'),
             tone: 'warning',
             action: () => {
-              void submitTaskFromState(state, { ...options, allowFullMask: true })
+              const confirmed = comparison ? { ...state, settings: useStore.getState().settings } : state
+              void submitTaskFromState(confirmed, { ...options, allowFullMask: true })
             },
           })
           return []
@@ -281,7 +321,8 @@ async function submitTaskFromState(state: AppState, options: SubmitOptions): Pro
         id: genId(),
         requestKey: getGalleryRequestKey(requestSettings, activeProfile, prepared, {
           prompts,
-          batchLimit: batchPrompts.length ? batchLimit : undefined,
+          batchLimit: queuedBatchLimit,
+          comparison: comparisonTargets ? { targets: comparisonTargets, params: state.params } : undefined,
           images: orderedInputImages.map((image, idx) => ({ id: image.id, markupImageId: image.markupImageId, url: inputImageUrls[idx] })),
           mask: maskDraft ? [maskDraft.targetImageId, hashDataUrlSync(maskDraft.maskDataUrl)] : undefined,
           favoriteCollectionIds: saveToFavorite ? getNewTaskFavoritePatch(state)?.favoriteCollectionIds : undefined,
@@ -294,15 +335,17 @@ async function submitTaskFromState(state: AppState, options: SubmitOptions): Pro
         queuedAt,
         running: false,
         request: {
-          profile: getQueuedProfile(activeProfile),
-          customProvider: customProvider ?? undefined,
+          ...(comparisonTargets ? { comparisonTargets } : {
+            profile: getQueuedProfile(activeProfile),
+            customProvider: customProvider ?? undefined,
+          }),
           params: state.params,
           inputImageUrls,
           maskImageId,
           maskTargetImageId,
           allowPromptRewrite: requestSettings.allowPromptRewrite,
           imagePromptHints: requestSettings.imagePromptHints,
-          batchLimit: batchPrompts.length ? batchLimit : undefined,
+          batchLimit: queuedBatchLimit,
           favoriteCollectionId: saveToFavorite && state.filterFavorite ? state.activeFavoriteCollectionId : undefined,
         },
       } : null
@@ -314,12 +357,12 @@ async function submitTaskFromState(state: AppState, options: SubmitOptions): Pro
         if (current.appMode === state.appMode && current.privacyModeEpoch === state.privacyModeEpoch
           && current.prompt === state.prompt && current.inputImages === state.inputImages
           && current.maskDraft === state.maskDraft && current.params === state.params && current.settings === state.settings) {
-          if (Object.keys(prepared.draftChanges).length) current.setParams(prepared.draftChanges)
+          if (!comparison && Object.keys(prepared.draftChanges).length) current.setParams(prepared.draftChanges)
           if (settings.clearInputAfterSubmit) {
             current.setPrompt('')
             current.clearInputImages()
           }
-          current.setReusedTaskApiProfile(null)
+          if (!comparison || settings.clearInputAfterSubmit) current.setReusedTaskApiProfile(null)
         }
       }
 
@@ -690,27 +733,33 @@ async function runQueuedGalleryJob(job: GalleryQueueJob) {
     }
 
     const active = getActiveApiProfile(state.settings)
-    const profile = active.id === request.profile.id ? active : getProfileById(state.settings, request.profile.id)
-    if (!profile?.apiKey || profile.provider !== request.profile.provider || profile.baseUrl !== request.profile.baseUrl) {
-      throw new Error(t('galleryQueue.apiConfigurationUnavailable'))
-    }
-    const requestProfile = { ...request.profile, apiKey: profile.apiKey }
-    const requestSettings = createSettingsForApiProfile({
-      ...state.settings,
-      allowPromptRewrite: request.allowPromptRewrite,
-      imagePromptHints: request.imagePromptHints,
-      customProviders: request.customProvider
-        ? [...state.settings.customProviders.filter((provider) => provider.id !== request.customProvider?.id), request.customProvider]
-        : state.settings.customProviders,
-    }, requestProfile)
-    const prepared = resolveImageSpec(requestSettings, requestProfile, request.params, {
-      inputImageCount: job.inputImages.length,
-      inputImageUrls: request.inputImageUrls,
-      hasMask: Boolean(request.maskImageId),
-      formatPolicy: request.retry ? 'retry' : 'draft',
-      ...(request.retry ? { explicitParams: {} } : {}),
+    const targets = (request.comparisonTargets ?? [request]).map((target) => {
+      const snapshot = target.profile
+      if (!snapshot) throw new Error(t('galleryQueue.apiConfigurationUnavailable'))
+      const profile = active.id === snapshot.id ? active : getProfileById(state.settings, snapshot.id)
+      if (!profile?.apiKey || profile.provider !== snapshot.provider || profile.baseUrl !== snapshot.baseUrl) {
+        throw new Error(t('galleryQueue.apiConfigurationUnavailable'))
+      }
+      const requestProfile = { ...snapshot, apiKey: profile.apiKey }
+      const requestSettings = createSettingsForApiProfile({
+        ...state.settings,
+        allowPromptRewrite: request.allowPromptRewrite,
+        imagePromptHints: request.imagePromptHints,
+        customProviders: target.customProvider
+          ? [...state.settings.customProviders.filter((provider) => provider.id !== target.customProvider?.id), target.customProvider]
+          : state.settings.customProviders,
+      }, requestProfile)
+      const prepared = resolveImageSpec(requestSettings, requestProfile, request.params, {
+        inputImageCount: job.inputImages.length,
+        inputImageUrls: request.inputImageUrls,
+        hasMask: Boolean(request.maskImageId),
+        formatPolicy: request.retry ? 'retry' : 'draft',
+        ...(request.retry ? { explicitParams: {} } : {}),
+      })
+      if (prepared.error) throw new Error(prepared.error)
+      return { requestProfile, requestSettings, prepared }
     })
-    if (prepared.error) throw new Error(prepared.error)
+    const prompts = request.comparisonTargets ? job.prompts.flatMap((prompt) => targets.map(() => prompt)) : job.prompts
 
     const startedIds: string[] = []
     const startTask = async (prompt: string, idx = 0) => {
@@ -720,6 +769,7 @@ async function runQueuedGalleryJob(job: GalleryQueueJob) {
       if (dispatched) return dispatched
       const staged = current.tasks.find((task) => task.galleryQueueJobId === job.id && task.galleryQueuePromptIndex === idx)
       if (isCanceled() || getGalleryJob(job.id)?.stopped || (!staged && request.retry && (!original || isTaskActive(original)))) return ''
+      const { requestProfile, requestSettings, prepared } = targets[idx % targets.length]
       const taskId = staged?.id ?? (request.retry?.overwrite && original ? original.id : genId())
       const startedAt = Date.now()
       const favoritePatch = request.favoriteCollectionId !== undefined
@@ -770,9 +820,9 @@ async function runQueuedGalleryJob(job: GalleryQueueJob) {
     }
 
     if (request.batchLimit && !job.stopped) {
-      batchId = beginBatch(job.prompts.length)
-      useStore.getState().showToast(t('taskRunner.submittingABatchOfPrompts', { count: job.prompts.length }), 'success')
-      await runBatchPrompts(batchId, job.prompts, request.batchLimit, startTask)
+      batchId = beginBatch(prompts.length)
+      useStore.getState().showToast(t(request.comparisonTargets ? 'modelPicker.submittingJobs' : 'taskRunner.submittingABatchOfPrompts', { count: prompts.length }), 'success')
+      await runBatchPrompts(batchId, prompts, request.batchLimit, startTask)
     } else if (!request.batchLimit && await startTask(job.prompts[0]) && !request.retry && !job.running) {
       useStore.getState().showToast(t('taskRunner.taskSubmitted'), 'success')
     }
