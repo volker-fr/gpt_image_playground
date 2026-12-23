@@ -81,17 +81,18 @@ function scheduleImageBlobMigration() {
 
 /** 初始化：从 IndexedDB 加载任务与同步状态，按需恢复输入图片，并清理孤立图片 */
 export async function initStore(applyPresetSettings?: () => Promise<void>) {
+  const initialTasks = new Set(useStore.getState().tasks)
   try {
     const protectedQueueJobs = await loadGalleryQueue()
-    await loadStoreData(protectedQueueJobs, applyPresetSettings)
+    await loadStoreData(initialTasks, protectedQueueJobs, applyPresetSettings)
   } finally {
     resumeGalleryQueue()
   }
 }
 
-async function loadStoreData(protectedQueueJobs: Set<string>, applyPresetSettings?: () => Promise<void>) {
+async function loadStoreData(initialTasks: Set<TaskRecord>, protectedQueueJobs: Set<string>, applyPresetSettings?: () => Promise<void>) {
   const legacyAgentConversations = normalizeAgentConversations(useStore.getState().agentConversations)
-  const [storedTasks, conversations, imageIds] = await Promise.all([
+  const [loadedTasks, conversations, imageIds] = await Promise.all([
     getAllTasks(),
     getAllAgentConversations(),
     getAllImageIds({ includeThumbnails: true }).catch((err) => {
@@ -102,6 +103,10 @@ async function loadStoreData(protectedQueueJobs: Set<string>, applyPresetSetting
       console.warn('加载同步状态失败', err)
     }),
   ])
+  // 读取历史期间提交或更新的任务以当前状态为准，避免当作上次退出时中断的任务。
+  const liveTasks = useStore.getState().tasks.filter((task) => !initialTasks.has(task))
+  const liveTaskIds = new Set(liveTasks.map((task) => task.id))
+  const storedTasks = loadedTasks.filter((task) => !liveTaskIds.has(task.id))
   const storedAgentConversations = normalizeAgentConversations(conversations)
   let loadedAgentConversations = mergePersistedAgentConversations(storedAgentConversations, legacyAgentConversations)
   const currentAgentConversations = normalizeAgentConversations(useStore.getState().agentConversations)
@@ -138,7 +143,7 @@ async function loadStoreData(protectedQueueJobs: Set<string>, applyPresetSetting
   const migrationWrites: Promise<unknown>[] = tasks
     .filter((task, index) => task !== storedTasks[index])
     .map((task) => putTask(task))
-  useStore.getState().setTasks(tasks)
+  useStore.getState().setTasks([...liveTasks, ...tasks])
   const recoveringRounds = new Set(tasks
     .filter((task) => task.agentConversationId && task.agentRoundId && getTaskRecoveryKind(task))
     .map((task) => getAgentRoundControllerKey(task.agentConversationId!, task.agentRoundId!)))
@@ -181,7 +186,7 @@ async function loadStoreData(protectedQueueJobs: Set<string>, applyPresetSetting
   for (const result of results) {
     if (result.status === 'rejected') console.warn('启动时保存迁移数据失败', result.reason)
   }
-  showSupportPromptForExistingLocalData(tasks)
+  showSupportPromptForExistingLocalData(useStore.getState().tasks)
   const state = useStore.getState()
   const snapshot = state.privacyMode?.inputSnapshot
   const background = [
