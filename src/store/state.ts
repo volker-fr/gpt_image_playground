@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, DetailTaskSource, PresetConfig, AppMode, SyncConfig, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
+import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, DetailTaskSource, GalleryQueueJob, PresetConfig, AppMode, SyncConfig, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SYNC_CONFIG, normalizeSyncConfig } from '../lib/syncConfig'
 import {
@@ -87,6 +87,10 @@ export function orderImagesWithMaskFirst(images: InputImage[], maskTargetImageId
 
 export function isAgentTask(task: TaskRecord) {
   return task.sourceMode === 'agent' || Boolean(task.agentConversationId || task.agentRoundId)
+}
+
+export function isRunningGalleryTask(task: TaskRecord) {
+  return task.status === 'running' && !isAgentTask(task)
 }
 
 export function countSuccessfulOutputImages(tasks: TaskRecord[]) {
@@ -276,6 +280,7 @@ export interface AppState {
   /** 正在进行的批量提交进度，仅保存在内存中 */
   batchProgress: BatchProgress | null
   setBatchProgress: (progress: BatchProgress | null) => void
+  galleryQueue: GalleryQueueJob[]
 
   // Agent
   agentConversations: AgentConversation[]
@@ -764,6 +769,7 @@ export const useStore = create<AppState>()(
       setReusedTaskApiModel: (reusedTaskApiModel) => set({ reusedTaskApiModel }),
       batchProgress: null,
       setBatchProgress: (batchProgress) => set({ batchProgress }),
+      galleryQueue: [],
 
       // Agent
       agentConversations: [],
@@ -1049,6 +1055,8 @@ export const useStore = create<AppState>()(
           })
           const stopped = state.privacyMode.stoppedBatchPrompts
           if (stopped > 0) get().showToast(t('state.privacyModeStoppedTheBatchPromptsWere', { count: stopped }), 'info')
+          const stoppedJobs = state.privacyMode.stoppedGalleryJobs
+          if (stoppedJobs > 0) get().showToast(t('galleryQueue.privacyModeCanceledWaitingJobs', { count: stoppedJobs }), 'info')
           return
         }
 
@@ -1063,6 +1071,7 @@ export const useStore = create<AppState>()(
         set({
           privacyMode,
           privacyModeEpoch: state.privacyModeEpoch + 1,
+          galleryQueue: state.galleryQueue.filter((job) => job.running),
           appMode: 'gallery',
           ...clearInputDraftState(),
           galleryInputDraft: null,
@@ -1114,6 +1123,16 @@ export const useStore = create<AppState>()(
     },
   ),
 )
+
+export function applyGalleryQueueView(galleryQueue: GalleryQueueJob[], tasks?: TaskRecord[]) {
+  const previous = suppressWebPersist
+  suppressWebPersist = true
+  try {
+    useStore.setState({ galleryQueue, ...(tasks ? { tasks } : {}) })
+  } finally {
+    suppressWebPersist = previous
+  }
+}
 
 if (!isTauri && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('storage', (event) => {

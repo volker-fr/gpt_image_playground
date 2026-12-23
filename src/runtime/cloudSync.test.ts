@@ -793,6 +793,7 @@ describe('cloudSync end-to-end incremental sync', () => {
         hiddenTaskIds: new Set<string>(),
         hiddenConversationIds: new Set<string>(),
         stoppedBatchPrompts: 0,
+        stoppedGalleryJobs: 0,
         inputSnapshot: {
           appMode: 'gallery',
           prompt: '',

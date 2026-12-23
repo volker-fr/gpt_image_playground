@@ -748,6 +748,22 @@
     "theSelectedTasksHaveNoImages": "选中的任务没有图片",
     "zipFileCount": "{{count}} 个压缩包"
   },
+  "galleryQueue": {
+    "addToQueue": "加入队列",
+    "addedToQueue": "已加入任务队列",
+    "alreadyQueued": "已跳过：任务已在队列中",
+    "apiConfigurationUnavailable": "队列任务的 API 配置不可用",
+    "batchPrompts": "批量 · {{promptCount}} 条",
+    "jobQueue": "任务队列",
+    "moveDown": "下移任务",
+    "moveUp": "上移任务",
+    "openTask": "打开任务",
+    "privacyModeCanceledWaitingJobs": "进入隐私模式时取消了 {{count}} 个待处理任务",
+    "retryInQueue": "重试任务（已加入队列）",
+    "running": "运行中",
+    "storageFailed": "无法保存或恢复任务队列",
+    "waiting": "等待中"
+  },
   "generalSettingsTab": {
     "addImageGenerationInstructions": "附加图像生成提示词",
     "addNewTasksToTheCurrentCollection": "收藏夹页的新任务加入当前收藏夹",
@@ -1093,7 +1109,6 @@
     "switchedTo": "已切换到「{{name}}」"
   },
   "inputBar": {
-    "aBatchIsRunningWaitForIt": "批量任务进行中，请等待完成或停止后再提交",
     "addImage": "添加图片",
     "aGalleryBatchIsRunningWaitFor": "画廊批量任务进行中，请等待完成或回到画廊停止后再提交",
     "configureApiFirst": "请先配置 API",

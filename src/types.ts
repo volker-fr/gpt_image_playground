@@ -187,6 +187,35 @@ export interface BatchProgress {
   finished: number
 }
 
+export interface GalleryQueueRequest {
+  profile: Omit<ApiProfile, 'apiKey' | 'providerDrafts'>
+  customProvider?: CustomProviderDefinition
+  params: TaskParams
+  inputImageUrls: (string | null)[]
+  maskTargetImageId: string | null
+  maskImageId: string | null
+  allowPromptRewrite: boolean
+  imagePromptHints: boolean
+  batchLimit?: number
+  favoriteCollectionId?: string | null
+  retry?: { taskId: string; overwrite: boolean }
+}
+
+export interface GalleryQueueJob {
+  id: string
+  prompts: string[]
+  model: string
+  inputImages: Pick<InputImage, 'id' | 'markupImageId'>[]
+  imageIds: string[]
+  taskIds: Partial<Record<number, string>>
+  requestKey: string
+  retrySourceIds?: string[]
+  queuedAt: number
+  running: boolean
+  stopped?: boolean
+  request: GalleryQueueRequest
+}
+
 /** 批量提交模式：排队逐条执行，或按并发数同时执行 */
 export type BatchPromptMode = 'queue' | 'concurrent'
 
@@ -366,6 +395,8 @@ export interface TaskAsyncJob {
 }
 
 export interface TaskRecord {
+  galleryQueueJobId?: string
+  galleryQueuePromptIndex?: number
   searchGrounding?: ImageSearchGrounding[]
   /** 请求中附加的图像生成和搜索提示词 */
   promptHints?: { prefix: string; suffix: string }

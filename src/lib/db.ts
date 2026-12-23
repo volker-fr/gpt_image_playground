@@ -5,6 +5,7 @@ import * as tauriBackend from './dbTauri'
 import { isTauri } from './platform'
 import { normalizeTaskImageMetadata } from './taskState'
 import { hasImageDimensions } from './size'
+import { sha256Hex } from './syncCrypto'
 
 const THUMBNAIL_MAX_SIZE = 720
 const THUMBNAIL_QUALITY = 0.9
@@ -157,6 +158,10 @@ export async function hashDataUrl(dataUrl: string): Promise<string> {
   return Array.from(new Uint8Array(hashBuffer))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')
+}
+
+export function hashDataUrlSync(dataUrl: string): string {
+  return globalThis.crypto?.subtle ? sha256Hex(dataUrl) : hashDataUrlFallback(dataUrl)
 }
 
 function hashDataUrlFallback(dataUrl: string): string {

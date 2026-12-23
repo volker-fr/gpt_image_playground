@@ -261,6 +261,7 @@ function createReferencedImageIdsReader() {
   let lastAgentDrafts: AppState['agentInputDrafts'] | undefined
   let lastConversations: AppState['agentConversations'] | undefined
   let lastPrivacyMode: AppState['privacyMode'] | undefined
+  let lastGalleryQueue: AppState['galleryQueue'] | undefined
   let ids: Set<string> | null = null
 
   return () => {
@@ -273,6 +274,7 @@ function createReferencedImageIdsReader() {
       && lastAgentDrafts === state.agentInputDrafts
       && lastConversations === state.agentConversations
       && lastPrivacyMode === state.privacyMode
+      && lastGalleryQueue === state.galleryQueue
     ) {
       return ids
     }
@@ -282,6 +284,7 @@ function createReferencedImageIdsReader() {
     lastAgentDrafts = state.agentInputDrafts
     lastConversations = state.agentConversations
     lastPrivacyMode = state.privacyMode
+    lastGalleryQueue = state.galleryQueue
     ids = getReferencedImageIds(state)
     return ids
   }

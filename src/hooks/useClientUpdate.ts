@@ -83,7 +83,7 @@ export async function startClientUpdateInstall() {
 export function requestClientUpdateInstall(latestVersion: string) {
   const state = useStore.getState()
   const readyVersion = useClientUpdate.getState().readyVersion
-  const busy = hasInterruptibleOperations(state.tasks, state.agentConversations, state.batchProgress)
+  const busy = hasInterruptibleOperations(state.tasks, state.agentConversations, state.batchProgress, state.galleryQueue)
   const outdated = compareVersions(readyVersion, latestVersion) < 0
   if (!busy && !outdated) return void startClientUpdateInstall()
   const warning = t('clientUpdate.tasksOrDataOperationsAreRunningInstalling')

@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { TaskRecord } from '../../types'
-import { removeTaskOutput, retryTask, useStore } from '../../store'
+import { removeTaskOutput, useStore } from '../../store'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import { downloadImageEntriesAsZip, downloadImageIds, getDownloadErrorMessage, getImageZipEntries, notifyDownloadResult } from '../../lib/downloadImages'
 import type { getTaskLifecycle, getTaskOutputSlots } from '../../lib/taskState'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import { CodeIcon, CopyIcon, DownloadIcon, ExclamationIcon, HistoryIcon, ImageIcon, LinkIcon, RefreshIcon, SpinnerIcon, TrashIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
+import TaskRetryButton from '../TaskRetryButton'
 import { t, translateMessage, useLanguage } from '../../lib/i18n'
 
 interface PaginationProps {
@@ -416,17 +417,7 @@ export default function TaskMediaViewer({
                 <DownloadIcon className="h-4 w-4" />
               </TooltipButton>
             )}
-            <TooltipButton
-              tooltip={t('common.retryTask')}
-              wrapperClassName="relative group"
-              onClick={() => {
-                retryTask(task)
-                setDetailTaskId(null)
-              }}
-              className="inline-flex items-center justify-center rounded-full border border-blue-200/80 bg-white/80 px-3 py-1.5 text-blue-500 transition hover:bg-tint-blue dark:border-blue-400/20 dark:bg-white/[0.04] dark:hover:bg-tint-blue"
-            >
-              <RefreshIcon className="h-4 w-4" />
-            </TooltipButton>
+            <TaskRetryButton task={task} inDetails onRetry={() => setDetailTaskId(null)} />
           </div>
         </div>
       )}

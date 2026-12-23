@@ -1,4 +1,4 @@
-import type { AgentConversation, AgentInputDraft, AppMode, BatchProgress, InputImage, MaskDraft, TaskRecord } from '../types'
+import type { AgentConversation, AgentInputDraft, AppMode, BatchProgress, GalleryQueueJob, InputImage, MaskDraft, TaskRecord } from '../types'
 import { isEmptyAgentConversation } from './agentConversationState'
 import { restoreAgentInputDraftState, restoreGalleryInputDraftState, saveActiveAgentInputDrafts, saveGalleryInputDraft } from './inputDraftState'
 
@@ -27,9 +27,10 @@ export interface PrivacyModeState {
   inputSnapshot: PrivacyInputSnapshot
   /** 进入时停止的批量提交中尚未提交的提示词数，退出时提示 */
   stoppedBatchPrompts: number
+  stoppedGalleryJobs: number
 }
 
-type PrivacySourceState = PrivacyInputSnapshot & { tasks: TaskRecord[]; agentConversations: AgentConversation[]; batchProgress: BatchProgress | null }
+type PrivacySourceState = PrivacyInputSnapshot & { tasks: TaskRecord[]; agentConversations: AgentConversation[]; batchProgress: BatchProgress | null; galleryQueue: GalleryQueueJob[] }
 
 export function createPrivacyModeState(state: PrivacySourceState, now: number): PrivacyModeState {
   return {
@@ -54,6 +55,7 @@ export function createPrivacyModeState(state: PrivacySourceState, now: number): 
       reusedTaskApiModel: state.reusedTaskApiModel,
     },
     stoppedBatchPrompts: state.batchProgress ? state.batchProgress.total - state.batchProgress.started : 0,
+    stoppedGalleryJobs: state.galleryQueue.filter((job) => !job.running).length,
   }
 }
 

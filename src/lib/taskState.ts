@@ -133,10 +133,10 @@ export function isTaskActive(task: TaskRecord) {
   return phase === 'running' || phase === 'recovering'
 }
 
-export function markInterruptedRunningTasks(tasks: TaskRecord[], now: number) {
+export function markInterruptedRunningTasks(tasks: TaskRecord[], now: number, protectedQueueJobs?: ReadonlySet<string>) {
   const interruptedTasks: TaskRecord[] = []
   const updatedTasks = tasks.map((task) => {
-    if (task.status !== 'running' || getTaskRecoveryKind(task)) return task
+    if (task.status !== 'running' || getTaskRecoveryKind(task) || protectedQueueJobs?.has(task.galleryQueueJobId ?? '')) return task
 
     const updated = normalizeTaskAsyncJob({
       ...task,
