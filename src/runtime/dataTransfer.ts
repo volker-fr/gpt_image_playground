@@ -46,6 +46,7 @@ import { getPersistableTask, putTask, flushAgentConversations, initAgentConversa
 import { deleteUnreferencedImageIds, showSupportPromptForExistingLocalData } from '../store/helpers'
 import { applyTaskDomainState, sanitizeIncomingTask, SettingsConflictError, syncPresetVisibility, validateIncomingSettingsSafety } from './dataApply'
 import { clearTaskExecution } from './taskRunner'
+import { clearGalleryQueue, loadGalleryQueue, resumeGalleryQueue } from './galleryQueue'
 import { getAgentRoundControllerKey } from './agentHelpers'
 import { clearAllTaskRecoveries, scheduleTaskRecovery } from './asyncRecovery'
 
@@ -80,6 +81,15 @@ function scheduleImageBlobMigration() {
 
 /** 初始化：从 IndexedDB 加载任务与同步状态，按需恢复输入图片，并清理孤立图片 */
 export async function initStore(applyPresetSettings?: () => Promise<void>) {
+  try {
+    const protectedQueueJobs = await loadGalleryQueue()
+    await loadStoreData(protectedQueueJobs, applyPresetSettings)
+  } finally {
+    resumeGalleryQueue()
+  }
+}
+
+async function loadStoreData(protectedQueueJobs: Set<string>, applyPresetSettings?: () => Promise<void>) {
   const legacyAgentConversations = normalizeAgentConversations(useStore.getState().agentConversations)
   const [storedTasks, conversations, imageIds] = await Promise.all([
     getAllTasks(),
@@ -115,7 +125,7 @@ export async function initStore(applyPresetSettings?: () => Promise<void>) {
     return ref.to
   }) : null
   if (history) loadedAgentConversations = history.agentConversations
-  const { tasks: markedTasks } = markInterruptedRunningTasks(history?.tasks ?? migratedTasks, Date.now())
+  const { tasks: markedTasks } = markInterruptedRunningTasks(history?.tasks ?? migratedTasks, Date.now(), protectedQueueJobs)
   const favoriteState = useStore.getState()
   const normalizedFavorites = normalizeLoadedFavoriteState(markedTasks.map(getPersistableTask), favoriteState.favoriteCollections, favoriteState.defaultFavoriteCollectionId)
   const tasks = normalizedFavorites.tasks
@@ -233,7 +243,7 @@ export async function initStore(applyPresetSettings?: () => Promise<void>) {
     await applyPresetSettings?.()
   } finally {
     for (const task of useStore.getState().tasks) {
-      if (getTaskRecoveryKind(task)) scheduleTaskRecovery(task.id, 0)
+      if (getTaskRecoveryKind(task) && !protectedQueueJobs.has(task.galleryQueueJobId ?? '')) scheduleTaskRecovery(task.id, 0)
     }
   }
 }
@@ -250,11 +260,14 @@ export async function clearData(
     const { setTasks, clearInputImages, clearMaskDraft, setSettings, setParams, showToast } = useStore.getState()
     // 清空后剩余的批量提示词已没有对应的任务、配置或图片，直接结束批量
     if (useStore.getState().batchProgress) endBatch()
-
     if (options.clearTasks) {
       clearAllTaskRecoveries()
       for (const task of useStore.getState().tasks) clearTaskExecution(task.id)
       setTasks([])
+    }
+    await clearGalleryQueue()
+
+    if (options.clearTasks) {
       await dbClearTasks()
       await clearImages()
       clearImageCaches()
@@ -312,7 +325,7 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
     let savedParts = 0
     try {
       const state = useStore.getState()
-      if (options.exportTasks && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress)) throw new Error('有任务正在进行，完成或停止后再导出。')
+      if (options.exportTasks && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress, state.galleryQueue)) throw new Error('有任务正在进行，完成或停止后再导出。')
       const tasks = options.exportTasks ? await getAllTasks() : []
       const { settings, agentConversations, favoriteCollections, defaultFavoriteCollectionId } = state
       const exportedAgentConversations = options.exportTasks ? getPersistableAgentConversations(agentConversations) : []
@@ -538,7 +551,7 @@ export async function importData(
     const signal = startDataProgress('import', true)
     try {
       const state = useStore.getState()
-      if (options.importTasks && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress)) throw new ToastError('有任务正在进行，完成或停止后再导入')
+      if (options.importTasks && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress, state.galleryQueue)) throw new ToastError('有任务正在进行，完成或停止后再导入')
       const files = Array.isArray(input) ? input : [input]
       if (!files.length) throw new ToastError('没有选择备份文件')
       if (files.some((file) => file.size >= MAX_EXPORT_ZIP_BYTES)) {

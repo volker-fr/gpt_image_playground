@@ -47,6 +47,53 @@ describe('task retry', () => {
     })
   })
 
+  it.each([
+    ['active profile', 'composer', 'gpt-image-2.5', 'gpt-image-2.5', 'composer'],
+    ['saved profile', 'saved', 'gpt-image-2.6', 'gpt-image-2.6', 'saved'],
+    ['legacy task', undefined, 'gpt-image-2.5', 'gpt-image-2.5', 'composer'],
+    ['removed model', 'saved', 'gpt-image-retired', 'gpt-image-2', 'composer'],
+  ])('reruns a saved edit with the expected model (%s) without changing the composer', async (_label, apiProfileId, apiModel, expectedModel, expectedProfileId) => {
+    const settings = {
+      ...normalizeSettings({
+        ...useStore.getState().settings,
+        profiles: [
+          createDefaultOpenAIProfile({
+            id: 'composer', baseUrl: 'https://api.example.com/v1', apiKey: 'test-key',
+            model: 'gpt-image-2, gpt-image-2.5', selectedModel: 'gpt-image-2',
+          }),
+          createDefaultOpenAIProfile({
+            id: 'saved', baseUrl: 'https://saved.example.com/v1', apiKey: 'test-key',
+            model: 'gpt-image-2, gpt-image-2.6', selectedModel: 'gpt-image-2',
+          }),
+        ],
+        activeProfileId: 'composer',
+      }),
+      baseUrl: 'https://composer.example.com/v1',
+      apiKey: 'composer-key',
+    }
+    const saved = task({ apiProfileId, apiModel, prompt: 'Edit the saved image', inputImageIds: [imageA.id] })
+    await putDbTask(saved)
+    await putImage({ ...imageA, source: 'upload', createdAt: 1 })
+    useStore.setState({ settings, tasks: [saved], prompt: 'Next draft', inputImages: [imageB] })
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: [] })
+
+    await retryTask(saved)
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]).toMatchObject({ status: 'done', apiModel: expectedModel }))
+    expect(callImageApi).toHaveBeenCalledWith(expect.objectContaining({
+      settings: expect.objectContaining({
+        activeProfileId: expectedProfileId,
+        model: expectedModel,
+        baseUrl: `https://${expectedProfileId}.example.com/v1`,
+        apiKey: expectedProfileId === 'composer' ? 'composer-key' : 'test-key',
+      }),
+      prompt: saved.prompt,
+      inputImageDataUrls: [imageA.dataUrl],
+    }))
+    expect(useStore.getState()).toMatchObject({ prompt: 'Next draft', inputImages: [imageB] })
+    expect(getActiveApiProfile(useStore.getState().settings).model).toBe('gpt-image-2')
+    expect(useStore.getState().settings).toBe(settings)
+  })
+
   it('persists prompt hints and clears them when retrying without hints', async () => {
     const hints = { prefix: '生成图像：', suffix: '请使用 google:search 搜索相关信息。' }
     useStore.setState({ appMode: 'gallery', prompt: 'example', inputImages: [], params: { ...DEFAULT_PARAMS } })
@@ -316,7 +363,7 @@ describe('task retry', () => {
     await vi.waitFor(() => expect(useStore.getState().tasks[0].status).toBe('done'))
   })
 
-  it('shows a normal completion toast after retrying a batch task in place', async () => {
+  it('queues an in-place retry behind the active batch and shows normal completion', async () => {
     const showToast = vi.fn()
     const secondRequest = deferred<Awaited<ReturnType<typeof callImageApi>>>()
     vi.mocked(callImageApi)
@@ -336,12 +383,19 @@ describe('task retry', () => {
     const failed = useStore.getState().tasks.find((item) => item.status === 'error')!
     expect(useStore.getState().batchProgress).not.toBeNull()
 
+    const retry = retryTask(failed)
     await retryTask(failed)
-    await vi.waitFor(() => expect(useStore.getState().tasks.find((item) => item.id === failed.id)?.status).toBe('done'))
-    expect(showToast).toHaveBeenCalledWith('生成完成，共 1 张图片', 'success')
+    expect(useStore.getState().galleryQueue).toMatchObject([{ prompts: ['first'], running: false }])
+    expect(useStore.getState().tasks.find((item) => item.id === failed.id)).toEqual(failed)
+    expect(callImageApi).toHaveBeenCalledTimes(2)
 
     secondRequest.resolve({ images: [], actualParams: {}, actualParamsList: [], revisedPrompts: [] })
-    await vi.waitFor(() => expect(useStore.getState().batchProgress).toBeNull())
+    await retry
+    await vi.waitFor(() => expect(useStore.getState().galleryQueue).toHaveLength(0))
+    expect(useStore.getState().batchProgress).toBeNull()
+    expect(useStore.getState().tasks.find((item) => item.id === failed.id)?.status).toBe('done')
+    expect(callImageApi).toHaveBeenCalledTimes(3)
+    expect(showToast).toHaveBeenCalledWith('生成完成，共 1 张图片', 'success')
   })
 
   it('still creates a separate task when retrying a successful one in failed-only mode', async () => {

@@ -395,7 +395,7 @@ describe('任务详情与编辑历史', () => {
   })
 
   it('隐私模式下隐藏的任务不出现在编辑历史中', async () => {
-    useStore.setState({ privacyMode: { startedAt: 4, hiddenTaskIds: new Set(['sibling']), hiddenConversationIds: new Set(), inputSnapshot: {} as PrivacyInputSnapshot, stoppedBatchPrompts: 0 } })
+    useStore.setState({ privacyMode: { startedAt: 4, hiddenTaskIds: new Set(['sibling']), hiddenConversationIds: new Set(), inputSnapshot: {} as PrivacyInputSnapshot, stoppedBatchPrompts: 0, stoppedGalleryJobs: 0 } })
     onTestFinished(() => {
       useStore.setState({ privacyMode: null })
     })

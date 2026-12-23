@@ -73,7 +73,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
   const setSyncConfig = useStore((s) => s.setSyncConfig)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
-  const hasRunningOperations = useStore((s) => hasActiveDataOperations(s.tasks, s.agentConversations, s.batchProgress))
+  const hasRunningOperations = useStore((s) => hasActiveDataOperations(s.tasks, s.agentConversations, s.batchProgress, s.galleryQueue))
   const dataTransferMode = useSettingsDataTransfer((s) => s.mode)
   const syncStatus = useSyncStatus()
   const presetConfigOnly = isPresetConfigOnlyEnabled()

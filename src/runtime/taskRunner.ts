@@ -1,9 +1,9 @@
-import type { ApiProfile, AppSettings, InputImage, TaskRecord } from '../types'
+import type { ApiProfile, AppSettings, GalleryQueueJob, GalleryQueueRequest, InputImage, TaskRecord } from '../types'
 import { createSettingsForApiProfile, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { getCustomProviderDefinition, getProfileById, splitModelList, validateApiProfile } from '../providers/profileConfig'
 import { isPresetConfigOnlyEnabled, isPresetProfile } from '../lib/presetConfig'
 import { remapImageMentionsForOrder, replaceImageMentionsForApi } from '../lib/promptImageMentions'
-import { storeImage } from '../lib/db'
+import { getAllTasks, hashDataUrlSync, storeImage } from '../lib/db'
 import { callImageApi } from '../providers/registry'
 import { IMAGE_FETCH_CORS_HINT } from '../providers/imagePipeline'
 import { resolveImageSpec, prepareImageRequest, usesResponsesApi } from '../domain/image'
@@ -14,9 +14,10 @@ import { orderInputImagesForMask } from '../lib/mask'
 import { runWithConcurrency, splitBatchPrompts } from '../lib/batchPrompts'
 import { cacheImage, deleteCachedImage, ensureImageCached } from '../lib/imageCache'
 import { syncActiveInputDraft } from '../lib/inputDraftState'
+import { hashEntity } from '../lib/syncModel'
 import { getNewTaskFavoritePatch, getTaskFavoriteCollectionIds } from '../lib/favoriteState'
-import { createRunningTask, createTaskErrorPatch, createTaskDonePatch, getTaskAsyncJob, getTaskLifecycle, isTaskActive } from '../lib/taskState'
-import { useStore, genId, orderImagesWithMaskFirst, isAgentTask, activeBatch, beginBatch, endBatch } from '../store/state'
+import { createRunningTask, createTaskErrorPatch, createTaskDonePatch, getTaskAsyncJob, getTaskLifecycle, getTaskRecoveryKind, isTaskActive, markInterruptedRunningTasks } from '../lib/taskState'
+import { useStore, genId, orderImagesWithMaskFirst, isAgentTask, activeBatch, beginBatch, endBatch, type AppState } from '../store/state'
 import { putTask } from '../store/persistence'
 import {
   getTaskApiProfile, getTaskApiProfileName, updateTaskInStore, showCodexCliPrompt,
@@ -24,9 +25,50 @@ import {
   isTaskHiddenByPrivacyMode, showTaskFailureNotification, showTaskCompletionNotification, storeGalleryResult,
   persistTaskStreamPartialImage, deleteUnreferencedImageIds,
 } from '../store/helpers'
-import { taskExecutions, taskRequestControllers, getTaskQueueCallbacks, stopTaskRequest, pauseTaskForRecovery } from './asyncRecovery'
+import { taskExecutions, taskRequestControllers, getTaskQueueCallbacks, stopTaskRequest, pauseTaskForRecovery, scheduleTaskRecovery } from './asyncRecovery'
 import { t, translateMessage } from '../lib/i18n'
 import { getApiProfileDisplayName } from '../lib/profileDisplay'
+import { bindGalleryQueueRunner, enqueueGalleryJob, getGalleryJob, stopQueuedGalleryBatch, updateGalleryJob, waitForGalleryJob, wakeGalleryQueue } from './galleryQueue'
+
+function getGalleryRequestKey(
+  settings: AppSettings,
+  profile: ApiProfile,
+  prepared: ReturnType<typeof resolveImageSpec>,
+  request: {
+    prompts: string[]
+    images: { id: string; markupImageId?: string | null; url?: string | null }[]
+    mask?: [targetId: string | null, imageId: string]
+    batchLimit?: number
+    overwriteTaskId?: string
+    favoriteCollectionIds?: string[]
+  },
+) {
+  return hashEntity({
+    ...request,
+    images: request.images.map(({ id, markupImageId, url }) => [id, markupImageId ?? null, url ?? null]),
+    favoriteCollectionIds: request.favoriteCollectionIds?.length ? [...request.favoriteCollectionIds].sort() : undefined,
+    profile: { ...profile, selectedModel: profile.model },
+    customProvider: getCustomProviderDefinition(settings, profile.provider),
+    params: prepared.params,
+    searchPreferences: prepared.searchPreferences,
+    allowPromptRewrite: settings.allowPromptRewrite,
+    imagePromptHints: settings.imagePromptHints,
+  })
+}
+
+let galleryPreparation = Promise.resolve()
+
+function reserveGallerySubmission() {
+  const previous = galleryPreparation
+  let release!: () => void
+  galleryPreparation = new Promise((resolve) => { release = resolve })
+  return { previous, release }
+}
+
+function getQueuedProfile(profile: ApiProfile): GalleryQueueRequest['profile'] {
+  const { apiKey, providerDrafts, ...snapshot } = profile
+  return snapshot
+}
 
 const syncTaskWatchdogTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -98,9 +140,19 @@ export interface SubmitInput {
   inputImageUrls: (string | null)[]
 }
 
-/** 提交新任务，返回已开始的任务 id；批量提交时等全部任务结束后才返回 */
-export async function submitTask(options: { allowFullMask?: boolean; useCurrentApiProfileWhenReusedMissing?: boolean; input?: SubmitInput } = {}): Promise<string[]> {
-  const state = useStore.getState()
+type SubmitOptions = {
+  allowFullMask?: boolean
+  useCurrentApiProfileWhenReusedMissing?: boolean
+  input?: SubmitInput
+  queue?: boolean
+}
+
+/** 提交新任务，返回已开始的任务 id；排队或批量提交时等待任务结束 */
+export function submitTask(options: SubmitOptions = {}): Promise<string[]> {
+  return submitTaskFromState(useStore.getState(), options)
+}
+
+async function submitTaskFromState(state: AppState, options: SubmitOptions): Promise<string[]> {
   const { showToast, setConfirmDialog } = state
   const input = options.input
   const settings = input?.settings ?? state.settings
@@ -126,7 +178,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
           missingProfileName,
           activeProfile,
           () => {
-            void submitTask({ ...options, useCurrentApiProfileWhenReusedMissing: true })
+            void submitTaskFromState(state, { ...options, useCurrentApiProfileWhenReusedMissing: true })
           },
         ))
         return []
@@ -178,108 +230,159 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
   const batchPrompts = input && input.prompts.length > 1
     ? input.prompts
     : normalizedSettings.showBatchPrompt && normalizedSettings.batchPromptEnabled ? splitBatchPrompts(prompt) : []
-  if (useStore.getState().batchProgress) {
+  const queue = options.queue && !input
+  if (!queue && useStore.getState().batchProgress) {
     showToast(t('taskRunner.waitForTheCurrentBatchToFinish'), 'error')
     return []
   }
-  // 检查通过后立即占位，避免后续 await 期间重复提交启动第二批
-  const batchId = batchPrompts.length ? beginBatch(batchPrompts.length) : null
 
-  let maskImageId: string | null = null
-  let maskTargetImageId: string | null = null
-
-  if (maskDraft) {
+  const prompts = batchPrompts.length ? batchPrompts : [prompt.trim()]
+  const batchLimit = normalizedSettings.batchPromptMode === 'queue'
+    ? 1
+    : normalizedSettings.batchPromptConcurrencyLimited ? normalizedSettings.batchPromptConcurrency : batchPrompts.length
+  const queuedAt = Date.now()
+  const run = async () => {
+    const reservation = queue ? reserveGallerySubmission() : null
+    const batchId = !queue && batchPrompts.length ? beginBatch(batchPrompts.length) : null
     try {
-      const coverage = await validateMaskMatchesImage(maskDraft.maskDataUrl, orderedInputImages[0].dataUrl)
-      if (coverage === 'full' && !options.allowFullMask) {
-        setConfirmDialog({
-          title: t('taskRunner.editTheEntireImage'),
-          message: t('taskRunner.theMaskCoversTheEntireImageContinuing'),
-          confirmText: t('taskRunner.continue'),
-          tone: 'warning',
-          action: () => {
-            void submitTask({ allowFullMask: true })
-          },
-        })
-        endBatch(batchId)
-        return []
+      if (reservation) await reservation.previous
+      let maskImageId: string | null = null
+      let maskTargetImageId: string | null = null
+      if (maskDraft) {
+        const coverage = await validateMaskMatchesImage(maskDraft.maskDataUrl, orderedInputImages[0].dataUrl)
+        if (coverage === 'full' && !options.allowFullMask) {
+          setConfirmDialog({
+            title: t('taskRunner.editTheEntireImage'),
+            message: t('taskRunner.theMaskCoversTheEntireImageContinuing'),
+            confirmText: t('taskRunner.continue'),
+            tone: 'warning',
+            action: () => {
+              void submitTaskFromState(state, { ...options, allowFullMask: true })
+            },
+          })
+          return []
+        }
+        maskImageId = await storeImage(maskDraft.maskDataUrl, 'mask')
+        cacheImage(maskImageId, maskDraft.maskDataUrl)
+        maskTargetImageId = maskDraft.targetImageId
       }
-      maskImageId = await storeImage(maskDraft.maskDataUrl, 'mask')
-      cacheImage(maskImageId, maskDraft.maskDataUrl)
-      maskTargetImageId = maskDraft.targetImageId
+
+      let taskInputImages: InputImage[]
+      try {
+        taskInputImages = await persistTaskInputImages(orderedInputImages, true)
+      } catch (err) {
+        console.error('保存参考图失败', err)
+        throw new Error(t('taskRunner.couldNotSaveReferenceImage'))
+      }
+      if (batchId && batchId !== activeBatch?.id) return []
+
+      const saveToFavorite = !input && normalizedSettings.saveTasksToActiveFavoriteCollection
+      const job: GalleryQueueJob | null = queue ? {
+        id: genId(),
+        requestKey: getGalleryRequestKey(requestSettings, activeProfile, prepared, {
+          prompts,
+          batchLimit: batchPrompts.length ? batchLimit : undefined,
+          images: orderedInputImages.map((image, idx) => ({ id: image.id, markupImageId: image.markupImageId, url: inputImageUrls[idx] })),
+          mask: maskDraft ? [maskDraft.targetImageId, hashDataUrlSync(maskDraft.maskDataUrl)] : undefined,
+          favoriteCollectionIds: saveToFavorite ? getNewTaskFavoritePatch(state)?.favoriteCollectionIds : undefined,
+        }),
+        prompts,
+        model: activeProfile.model,
+        inputImages: taskInputImages.map(({ id, markupImageId }) => ({ id, markupImageId })),
+        imageIds: [...taskInputImages.flatMap((image) => image.markupImageId ? [image.id, image.markupImageId] : [image.id]), ...(maskImageId ? [maskImageId] : [])],
+        taskIds: {},
+        queuedAt,
+        running: false,
+        request: {
+          profile: getQueuedProfile(activeProfile),
+          customProvider: customProvider ?? undefined,
+          params: state.params,
+          inputImageUrls,
+          maskImageId,
+          maskTargetImageId,
+          allowPromptRewrite: requestSettings.allowPromptRewrite,
+          imagePromptHints: requestSettings.imagePromptHints,
+          batchLimit: batchPrompts.length ? batchLimit : undefined,
+          favoriteCollectionId: saveToFavorite && state.filterFavorite ? state.activeFavoriteCollectionId : undefined,
+        },
+      } : null
+      if (job && !await enqueueGalleryJob(job)) return []
+
+      if (!input) {
+        const current = useStore.getState()
+        // 保存图片期间可能已切换输入框或开始编辑下一条任务
+        if (current.appMode === state.appMode && current.privacyModeEpoch === state.privacyModeEpoch
+          && current.prompt === state.prompt && current.inputImages === state.inputImages
+          && current.maskDraft === state.maskDraft && current.params === state.params && current.settings === state.settings) {
+          if (Object.keys(prepared.draftChanges).length) current.setParams(prepared.draftChanges)
+          if (settings.clearInputAfterSubmit) {
+            current.setPrompt('')
+            current.clearInputImages()
+          }
+          current.setReusedTaskApiProfile(null)
+        }
+      }
+
+      if (job) {
+        const finished = waitForGalleryJob(job.id)
+        reservation?.release()
+        wakeGalleryQueue()
+        return finished
+      }
+
+      const taskIds: string[] = []
+      const startTask = async (taskPrompt: string) => {
+        // 按点击提交时所在的收藏夹页决定；创建时该收藏夹已被删除则加入默认收藏夹
+        const favoritePatch = saveToFavorite
+          ? getNewTaskFavoritePatch({
+            filterFavorite: state.filterFavorite,
+            activeFavoriteCollectionId: state.activeFavoriteCollectionId,
+            favoriteCollections: useStore.getState().favoriteCollections,
+            defaultFavoriteCollectionId: useStore.getState().defaultFavoriteCollectionId,
+          })
+          : null
+        const task = createRunningTask(activeProfile, prepared, {
+          id: genId(),
+          prompt: taskPrompt,
+          createdAt: Date.now(),
+          inputImageIds: taskInputImages.map((i) => i.id),
+          maskTargetImageId,
+          maskImageId,
+          markupImageId: taskInputImages[0]?.markupImageId ?? null,
+          ...favoritePatch,
+        })
+
+        useStore.getState().setTasks([task, ...useStore.getState().tasks])
+        try {
+          await putTask(task)
+        } catch (err) {
+          useStore.setState((current) => ({ tasks: current.tasks.filter((item) => item.id !== task.id) }))
+          throw err
+        }
+        if (activeBatch && activeBatch.id === batchId) activeBatch.taskIds.add(task.id)
+        taskIds.push(task.id)
+        void executeTask(task.id, activeProfile, requestSettings, prepared, inputImageUrls)
+        return task.id
+      }
+
+      if (batchId) {
+        showToast(t('taskRunner.submittingABatchOfPrompts', { count: batchPrompts.length }), 'success')
+        await runBatchPrompts(batchId, batchPrompts, batchLimit, startTask)
+      } else {
+        await startTask(prompt.trim())
+        showToast(t('taskRunner.taskSubmitted'), 'success')
+      }
+      return taskIds
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error')
-      endBatch(batchId)
       return []
+    } finally {
+      reservation?.release()
+      endBatch(batchId)
     }
   }
 
-  let taskInputImages = orderedInputImages
-  try {
-    taskInputImages = await persistTaskInputImages(orderedInputImages, true)
-  } catch (err) {
-    console.error('保存参考图失败', err)
-    endBatch(batchId)
-    showToast(t('taskRunner.couldNotSaveReferenceImage'), 'error')
-    return []
-  }
-
-  if (!input && Object.keys(prepared.draftChanges).length) useStore.getState().setParams(prepared.draftChanges)
-
-  // 命令行提交与当前界面无关，不加入收藏夹
-  const saveToFavorite = !input && normalizedSettings.saveTasksToActiveFavoriteCollection
-  const taskIds: string[] = []
-  const startTask = async (taskPrompt: string) => {
-    // 按点击提交时所在的收藏夹页决定；创建时该收藏夹已被删除则加入默认收藏夹
-    const favoritePatch = saveToFavorite
-      ? getNewTaskFavoritePatch({
-        filterFavorite: state.filterFavorite,
-        activeFavoriteCollectionId: state.activeFavoriteCollectionId,
-        favoriteCollections: useStore.getState().favoriteCollections,
-        defaultFavoriteCollectionId: useStore.getState().defaultFavoriteCollectionId,
-      })
-      : null
-    const task = createRunningTask(activeProfile, prepared, {
-      id: genId(),
-      prompt: taskPrompt,
-      createdAt: Date.now(),
-      inputImageIds: taskInputImages.map((i) => i.id),
-      maskTargetImageId,
-      maskImageId,
-      markupImageId: taskInputImages[0]?.markupImageId ?? null,
-      ...favoritePatch,
-    })
-
-    useStore.getState().setTasks([task, ...useStore.getState().tasks])
-    await putTask(task)
-    if (activeBatch && activeBatch.id === batchId) activeBatch.taskIds.add(task.id)
-    taskIds.push(task.id)
-    executeTask(task.id, activeProfile, requestSettings, prepared, inputImageUrls)
-    return task.id
-  }
-
-  if (batchPrompts.length) {
-    useStore.getState().showToast(t('taskRunner.submittingABatchOfPrompts', { count: batchPrompts.length }), 'success')
-  } else {
-    await startTask(prompt.trim())
-    useStore.getState().showToast(t('taskRunner.taskSubmitted'), 'success')
-  }
-
-  if (!input) {
-    if (settings.clearInputAfterSubmit) {
-      useStore.getState().setPrompt('')
-      useStore.getState().clearInputImages()
-    }
-    useStore.getState().setReusedTaskApiProfile(null)
-  }
-
-  if (batchId) {
-    const limit = normalizedSettings.batchPromptMode === 'queue'
-      ? 1
-      : normalizedSettings.batchPromptConcurrencyLimited ? normalizedSettings.batchPromptConcurrency : batchPrompts.length
-    await runBatchPrompts(batchId, batchPrompts, limit, startTask)
-  }
-  return taskIds
+  return run()
 }
 
 export function waitForTaskSettled(taskId: string, batchStopped?: () => boolean) {
@@ -302,17 +405,17 @@ export function waitForTaskSettled(taskId: string, batchStopped?: () => boolean)
   })
 }
 
-async function runBatchPrompts(batchId: symbol, prompts: string[], limit: number, startTask: (taskPrompt: string) => Promise<string>) {
+async function runBatchPrompts(batchId: symbol, prompts: string[], limit: number, startTask: (taskPrompt: string, idx: number) => Promise<string>) {
   const isStopped = () => batchId !== activeBatch?.id
   const total = prompts.length
   let started = 0
   let finished = 0
   const submittedIds = new Set<string>()
-  await runWithConcurrency(prompts, limit, async (taskPrompt) => {
+  await runWithConcurrency(prompts, limit, async (taskPrompt, idx) => {
     started += 1
     useStore.getState().setBatchProgress({ total, started, finished })
     try {
-      const taskId = await startTask(taskPrompt)
+      const taskId = await startTask(taskPrompt, idx)
       submittedIds.add(taskId)
       await waitForTaskSettled(taskId, isStopped)
     } catch (err) {
@@ -346,6 +449,8 @@ async function runBatchPrompts(batchId: symbol, prompts: string[], limit: number
 export function stopBatchPrompts() {
   const progress = useStore.getState().batchProgress
   if (!progress) return
+  const queuedBatch = useStore.getState().galleryQueue.find((job) => job.running && job.request.batchLimit)
+  if (queuedBatch) stopQueuedGalleryBatch(queuedBatch.id)
   endBatch()
   useStore.getState().showToast(t('taskRunner.batchStoppedAfterSubmittingOfPromptsStarted', { started: progress.started, count: progress.total }), 'info')
 }
@@ -494,7 +599,12 @@ export async function retryTask(task: TaskRecord) {
   const { settings, tasks } = state
   const source = tasks.find((item) => item.id === task.id)
   if (!source || isTaskActive(source)) return
-  const activeProfile = getActiveApiProfile(settings)
+  const normalizedSettings = normalizeSettings(settings)
+  const usesCurrentProfile = !source.apiProfileId || source.apiProfileId === normalizedSettings.activeProfileId
+  const savedProfile = usesCurrentProfile || !source.apiModel ? null : getTaskApiProfile(normalizedSettings, source)
+  const activeProfile = savedProfile && savedProfile.model === source.apiModel && (!isPresetConfigOnlyEnabled() || isPresetProfile(savedProfile.id))
+    ? savedProfile
+    : getActiveApiProfile(settings, normalizedSettings, usesCurrentProfile ? source.apiModel : undefined)
   const inputImageUrls = source.inputImageIds.map((id, idx) => idx === 0 && source.markupImageId ? null : state.imageSourceUrls[id] ?? null)
   const prepared = resolveImageSpec(settings, activeProfile, { ...source.params, ...source.searchPreferences }, {
     inputImageCount: source.inputImageIds.length, hasMask: Boolean(source.maskImageId), formatPolicy: 'retry', explicitParams: {},
@@ -507,41 +617,178 @@ export async function retryTask(task: TaskRecord) {
   const overwrite = !isAgentTask(source) && (
     settings.retryMode === 'overwriteAll' || (settings.retryMode === 'overwriteFailed' && source.status === 'error')
   )
-  const taskId = overwrite ? source.id : genId()
-  const startedAt = Date.now()
-  const favoritePatch = !overwrite && settings.saveTasksToActiveFavoriteCollection && state.appMode === 'gallery'
-    ? getNewTaskFavoritePatch(state, getTaskFavoriteCollectionIds(source, state.defaultFavoriteCollectionId))
-    : null
-  const newTask = createRunningTask(activeProfile, prepared, {
-    id: taskId,
-    prompt: source.prompt,
-    createdAt: overwrite ? source.createdAt : startedAt,
-    startedAt,
-    inputImageIds: [...source.inputImageIds],
-    maskTargetImageId: source.maskTargetImageId ?? null,
-    maskImageId: source.maskImageId ?? null,
-    markupImageId: source.markupImageId ?? null,
-    ...(overwrite ? { sourceMode: source.sourceMode, isFavorite: source.isFavorite, favoriteCollectionIds: source.favoriteCollectionIds } : favoritePatch),
-  })
-
-  if (overwrite) {
-    clearTaskExecution(taskId)
-    useStore.getState().setTaskStreamPreview(taskId)
+  const requestSettings = createSettingsForApiProfile(settings, activeProfile)
+  const saveToFavorite = !overwrite && settings.saveTasksToActiveFavoriteCollection && state.appMode === 'gallery'
+  const prompts = [source.prompt]
+  const job: GalleryQueueJob = {
+    id: genId(),
+    prompts,
+    model: activeProfile.model,
+    inputImages: source.inputImageIds.map((id, idx) => ({
+      id, ...(idx === 0 && source.markupImageId ? { markupImageId: source.markupImageId } : {}),
+    })),
+    taskIds: {},
+    imageIds: [...source.inputImageIds, ...[source.markupImageId, source.maskImageId].filter((id): id is string => Boolean(id))],
+    requestKey: getGalleryRequestKey(requestSettings, activeProfile, prepared, {
+      prompts,
+      images: source.inputImageIds.map((id, idx) => ({
+        id, markupImageId: idx === 0 ? source.markupImageId : null, url: inputImageUrls[idx],
+      })),
+      mask: source.maskImageId ? [source.maskTargetImageId ?? source.inputImageIds[0] ?? null, source.maskImageId] : undefined,
+      overwriteTaskId: overwrite ? source.id : undefined,
+      favoriteCollectionIds: saveToFavorite
+        ? getNewTaskFavoritePatch(state, getTaskFavoriteCollectionIds(source, state.defaultFavoriteCollectionId))?.favoriteCollectionIds
+        : undefined,
+    }),
+    retrySourceIds: [source.id],
+    queuedAt: Date.now(),
+    running: false,
+    request: {
+      profile: getQueuedProfile(activeProfile),
+      customProvider: getCustomProviderDefinition(settings, activeProfile.provider) ?? undefined,
+      params: { ...source.params, ...source.searchPreferences },
+      inputImageUrls,
+      maskImageId: source.maskImageId ?? null,
+      maskTargetImageId: source.maskTargetImageId ?? null,
+      allowPromptRewrite: requestSettings.allowPromptRewrite,
+      imagePromptHints: requestSettings.imagePromptHints,
+      favoriteCollectionId: saveToFavorite && state.filterFavorite ? state.activeFavoriteCollectionId : undefined,
+      retry: { taskId: source.id, overwrite },
+    },
   }
-  useStore.getState().setTasks(overwrite
-    ? tasks.map((item) => item.id === taskId ? newTask : item)
-    : [newTask, ...tasks])
-  await putTask(newTask)
-  if (overwrite) {
-    void deleteUnreferencedImageIds([
-      ...source.outputImages,
-      ...(source.transparentOriginalImages ?? []),
-      ...(source.streamPartialImageIds ?? []),
-    ])
+  const reservation = reserveGallerySubmission()
+  try {
+    await reservation.previous
+    if (!await enqueueGalleryJob(job)) return
+  } finally {
+    reservation.release()
   }
-
-  executeTask(taskId, activeProfile, createSettingsForApiProfile(settings, activeProfile), prepared, inputImageUrls)
+  const started = waitForGalleryJob(job.id, true)
+  wakeGalleryQueue()
+  await started
 }
+
+async function runQueuedGalleryJob(job: GalleryQueueJob) {
+  const request = job.request
+  const isCanceled = () => !getGalleryJob(job.id)
+  let batchId: symbol | null = null
+  try {
+    const linkedIds = Object.values(job.taskIds)
+    const retryId = request.retry?.taskId
+    let state = useStore.getState()
+    if (job.running || linkedIds.length || (retryId && !state.tasks.some((task) => task.id === retryId))) {
+      const stored = await getAllTasks()
+      const related = stored.filter((task) => task.id === retryId || task.galleryQueueJobId === job.id)
+      const interrupted = markInterruptedRunningTasks(related.filter((task) => linkedIds.includes(task.id) && task.galleryQueueJobId === job.id), Date.now())
+      await Promise.all(interrupted.interruptedTasks.map(putTask))
+      const recovered = related.map((task) => interrupted.tasks.find((item) => item.id === task.id) ?? task)
+      state = useStore.getState()
+      if (recovered.length) state.setTasks([...recovered, ...state.tasks.filter((task) => !recovered.some((item) => item.id === task.id))])
+      for (const task of interrupted.tasks) {
+        if (getTaskRecoveryKind(task)) scheduleTaskRecovery(task.id, 0)
+      }
+    }
+
+    const active = getActiveApiProfile(state.settings)
+    const profile = active.id === request.profile.id ? active : getProfileById(state.settings, request.profile.id)
+    if (!profile?.apiKey || profile.provider !== request.profile.provider || profile.baseUrl !== request.profile.baseUrl) {
+      throw new Error(t('galleryQueue.apiConfigurationUnavailable'))
+    }
+    const requestProfile = { ...request.profile, apiKey: profile.apiKey }
+    const requestSettings = createSettingsForApiProfile({
+      ...state.settings,
+      allowPromptRewrite: request.allowPromptRewrite,
+      imagePromptHints: request.imagePromptHints,
+      customProviders: request.customProvider
+        ? [...state.settings.customProviders.filter((provider) => provider.id !== request.customProvider?.id), request.customProvider]
+        : state.settings.customProviders,
+    }, requestProfile)
+    const prepared = resolveImageSpec(requestSettings, requestProfile, request.params, {
+      inputImageCount: job.inputImages.length,
+      inputImageUrls: request.inputImageUrls,
+      hasMask: Boolean(request.maskImageId),
+      formatPolicy: request.retry ? 'retry' : 'draft',
+      ...(request.retry ? { explicitParams: {} } : {}),
+    })
+    if (prepared.error) throw new Error(prepared.error)
+
+    const startedIds: string[] = []
+    const startTask = async (prompt: string, idx = 0) => {
+      const current = useStore.getState()
+      const original = request.retry ? current.tasks.find((task) => task.id === request.retry?.taskId) : undefined
+      const dispatched = job.taskIds[idx]
+      if (dispatched) return dispatched
+      const staged = current.tasks.find((task) => task.galleryQueueJobId === job.id && task.galleryQueuePromptIndex === idx)
+      if (isCanceled() || getGalleryJob(job.id)?.stopped || (!staged && request.retry && (!original || isTaskActive(original)))) return ''
+      const taskId = staged?.id ?? (request.retry?.overwrite && original ? original.id : genId())
+      const startedAt = Date.now()
+      const favoritePatch = request.favoriteCollectionId !== undefined
+        ? getNewTaskFavoritePatch({
+          filterFavorite: true,
+          activeFavoriteCollectionId: request.favoriteCollectionId,
+          favoriteCollections: current.favoriteCollections,
+          defaultFavoriteCollectionId: current.defaultFavoriteCollectionId,
+        }, original ? getTaskFavoriteCollectionIds(original, current.defaultFavoriteCollectionId) : [])
+        : null
+      const task: TaskRecord = {
+        ...createRunningTask(requestProfile, prepared, {
+          id: taskId,
+          prompt,
+          createdAt: staged?.createdAt ?? (taskId === original?.id ? original.createdAt : startedAt),
+          startedAt,
+          inputImageIds: job.inputImages.map((image) => image.id),
+          maskTargetImageId: request.maskTargetImageId,
+          maskImageId: request.maskImageId,
+          markupImageId: job.inputImages[0]?.markupImageId ?? null,
+          ...(taskId === original?.id
+            ? { sourceMode: original.sourceMode, isFavorite: original.isFavorite, favoriteCollectionIds: original.favoriteCollectionIds }
+            : favoritePatch),
+        }),
+        galleryQueueJobId: job.id,
+        galleryQueuePromptIndex: idx,
+      }
+
+      if (taskId === original?.id) {
+        clearTaskExecution(taskId)
+        current.setTaskStreamPreview(taskId)
+      }
+      await putTask(task)
+      const latest = useStore.getState()
+      latest.setTasks(staged || taskId === original?.id
+        ? latest.tasks.map((item) => item.id === taskId ? task : item)
+        : [task, ...latest.tasks])
+      const next = await updateGalleryJob(job.id, (item) => ({ ...item, taskIds: { ...item.taskIds, [idx]: taskId } }))
+      if (!next.jobs.some((item) => item.id === job.id && item.taskIds[idx] === taskId)) return ''
+      if (activeBatch && activeBatch.id === batchId) activeBatch.taskIds.add(taskId)
+
+      if (taskId === original?.id) {
+        void deleteUnreferencedImageIds([...original.outputImages, ...(original.transparentOriginalImages ?? []), ...(original.streamPartialImageIds ?? [])])
+      }
+      startedIds.push(taskId)
+      void executeTask(taskId, requestProfile, requestSettings, prepared, request.inputImageUrls)
+      return taskId
+    }
+
+    if (request.batchLimit && !job.stopped) {
+      batchId = beginBatch(job.prompts.length)
+      useStore.getState().showToast(t('taskRunner.submittingABatchOfPrompts', { count: job.prompts.length }), 'success')
+      await runBatchPrompts(batchId, job.prompts, request.batchLimit, startTask)
+    } else if (!request.batchLimit && await startTask(job.prompts[0]) && !request.retry && !job.running) {
+      useStore.getState().showToast(t('taskRunner.taskSubmitted'), 'success')
+    }
+    await Promise.all(startedIds.map((id) => waitForTaskSettled(id, isCanceled)))
+    if (!isCanceled()) {
+      const finished = useStore.getState().tasks.filter((task) => task.galleryQueueJobId === job.id)
+      await Promise.all(finished.map(putTask))
+    }
+  } catch (err) {
+    if (!isCanceled()) useStore.getState().showToast(err instanceof Error ? err.message : String(err), 'error')
+  } finally {
+    endBatch(batchId)
+  }
+}
+
+bindGalleryQueueRunner(runQueuedGalleryJob)
 
 export async function reuseConfig(task: TaskRecord) {
   const imgs: InputImage[] = []
@@ -600,7 +847,7 @@ export async function reuseConfig(task: TaskRecord) {
       taskProfileName,
       currentProfile,
       () => {
-        void submitTask({ useCurrentApiProfileWhenReusedMissing: true })
+        void submitTask({ queue: true, useCurrentApiProfileWhenReusedMissing: true })
       },
     ))
     return

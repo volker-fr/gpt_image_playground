@@ -6,14 +6,12 @@ import { stopBatchPrompts, useStore } from '../../store'
 import { DEFAULT_BATCH_PROMPT_CONCURRENCY } from '../../lib/batchPrompts'
 import { isTauri } from '../../lib/platform'
 import { getImageParameterPatch, supportsResponsesApi, type resolveImageSpec } from '../../domain/image'
-import type { ApiProfileModelGroup } from '../../providers/profileConfig'
 import { useTooltip } from '../../hooks/useTooltip'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import { BoundedNumberInput } from '../BoundedNumberInput'
 import Select from '../Select'
 import { Switch } from '../Switch'
 import ViewportTooltip from '../ViewportTooltip'
-import ModelPicker from './ModelPicker'
 import ParamPopoverChip, { CHIP_BASE_CLASS, CHIP_IDLE_CLASS } from './paramPopoverChip'
 import NumberParamInput, { useNumberParam } from './NumberParamInput'
 
@@ -107,11 +105,6 @@ function FrameInput({ label, field, spec }: {
 interface Props {
   spec: ReturnType<typeof resolveImageSpec>
   activeProfile: ApiProfile
-  modelGroups: ApiProfileModelGroup[]
-  getModelUnsupportedReason?: (profileId: string, model: string) => string | null
-  canSwitchProfile: boolean
-  onModelChange: (profileId: string, model: string) => void
-  onOpenSettings: () => void
   autoSizeReason?: string
   onOpenSizePicker: () => void
   showBatch: boolean
@@ -120,8 +113,7 @@ interface Props {
 }
 
 export default function InputParamsPanel({
-  spec, activeProfile, modelGroups, getModelUnsupportedReason, canSwitchProfile, onModelChange, onOpenSettings,
-  autoSizeReason, onOpenSizePicker, showBatch, batchEnabled, batchPromptCount,
+  spec, activeProfile, autoSizeReason, onOpenSizePicker, showBatch, batchEnabled, batchPromptCount,
 }: Props) {
   useLanguage()
   const params = spec.params
@@ -223,17 +215,6 @@ export default function InputParamsPanel({
 
   return (
     <div className="flex flex-1 flex-wrap items-center gap-2 min-w-0 text-xs">
-      <div className="min-w-0 max-w-full max-sm:flex-auto">
-        <ModelPicker
-          value={activeProfile.model}
-          groups={modelGroups}
-          activeProfileId={activeProfile.id}
-          canSwitchProfile={canSwitchProfile}
-          getUnsupportedReason={getModelUnsupportedReason}
-          onChange={onModelChange}
-          onOpenSettings={onOpenSettings}
-        />
-      </div>
       {spec.sizePolicy.mode === 'aspect-ratio' && (
         <>
           <ParameterSelect
@@ -512,7 +493,6 @@ export default function InputParamsPanel({
             <span className={ROW_LABEL_CLASS}>{t('inputParamsPanel.submitMultiplePrompts')}</span>
             <Switch
               checked={batchEnabled}
-              disabled={Boolean(batchProgress)}
               label={t('inputParamsPanel.submitMultiplePrompts')}
               onChange={(checked) => onBatchChange({ batchPromptEnabled: checked })}
             />
@@ -529,8 +509,7 @@ export default function InputParamsPanel({
                       { label: t('inputParamsPanel.queue'), value: 'queue' },
                       { label: t('inputParamsPanel.parallel'), value: 'concurrent' },
                     ]}
-                    disabled={Boolean(batchProgress)}
-                    className={batchProgress ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
+                    className={SELECT_CLASS}
                   />
                 </div>
               </div>
@@ -539,7 +518,6 @@ export default function InputParamsPanel({
                   <span className={ROW_LABEL_CLASS}>{t('inputParamsPanel.limitConcurrency')}</span>
                   <Switch
                     checked={batchConcurrencyLimited}
-                    disabled={Boolean(batchProgress)}
                     label={t('inputParamsPanel.limitConcurrency')}
                     onChange={(checked) => onBatchChange({ batchPromptConcurrencyLimited: checked })}
                   />
@@ -552,16 +530,13 @@ export default function InputParamsPanel({
                     label={t('inputParamsPanel.concurrentRequests')}
                     value={batchConcurrency}
                     min={1}
-                    disabled={Boolean(batchProgress)}
                     getWarning={(next) => next > DEFAULT_BATCH_PROMPT_CONCURRENCY
                       ? (isTauri
                         ? t('inputParamsPanel.moreThanParallelRequestsMaySlowDown', { value: DEFAULT_BATCH_PROMPT_CONCURRENCY })
                         : t('inputParamsPanel.moreThanParallelRequestsMaySlowDown2', { value: DEFAULT_BATCH_PROMPT_CONCURRENCY }))
                       : undefined}
                     onCommit={(value) => onBatchChange({ batchPromptConcurrency: value })}
-                    className={`input-field w-28 px-3 py-1.5 text-xs transition-all duration-200 ${
-                      batchProgress ? 'bg-fill-subtle opacity-50 cursor-not-allowed' : ''
-                    }`}
+                    className="input-field w-28 px-3 py-1.5 text-xs transition-all duration-200"
                   />
                 </div>
               )}

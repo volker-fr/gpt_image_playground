@@ -1,6 +1,6 @@
 import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect } from 'react'
 import { t, translateMessage, useLanguage } from '../lib/i18n'
-import { useStore, submitTask, submitAgentMessage, stopAgentResponse } from '../store'
+import { useStore, isRunningGalleryTask, submitTask, submitAgentMessage, stopAgentResponse } from '../store'
 import { getInputImageProfile, isAgentTextModel, resolveImageSpec } from '../domain/image'
 import { createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile } from '../store/settingsSchema'
 import { getApiProfileModelGroups, getCustomProviderDefinition, resolveApiProfileModel } from '../providers/profileConfig'
@@ -14,8 +14,10 @@ import ViewportTooltip from './ViewportTooltip'
 import { ImportIcon, LinkIcon, PlusIcon, SketchIcon } from './icons'
 import AddImageUrlsModal from './input/addImageUrlsModal'
 import DragUploadOverlay from './input/dragUploadOverlay'
+import GalleryQueue from './input/galleryQueue'
 import InputBatchBars from './input/inputBatchBars'
 import InputParamsPanel from './input/inputParamsPanel'
+import ModelPicker from './input/ModelPicker'
 import PromptMentionEditor, { type PromptMentionEditorHandle } from './input/PromptMentionEditor'
 import ReferenceImageStrip from './input/ReferenceImageStrip'
 import { useImageUpload } from './input/useImageUpload'
@@ -41,6 +43,7 @@ export default function InputBar() {
   const setParams = useStore((s) => s.setParams)
   const setSettings = useStore((s) => s.setSettings)
   const batchProgress = useStore((s) => s.batchProgress)
+  const galleryBusy = useStore((s) => s.galleryQueue.length > 0 || s.tasks.some(isRunningGalleryTask))
   const settings = useStore((s) => s.settings)
   const reusedTaskApiProfileId = useStore((s) => s.reusedTaskApiProfileId)
   const reusedTaskApiModel = useStore((s) => s.reusedTaskApiModel)
@@ -177,8 +180,8 @@ export default function InputBar() {
   const activeAgentIsRunning = Boolean(activeAgentConversation?.rounds.some((round) => round.status === 'running'))
   const effectiveSettings = useMemo(() => createSettingsForApiProfile(settings, activeProfile), [settings, activeProfile])
   const hasSubmitApiConfig = Boolean(activeProfile.apiKey)
-  // 批量进行中暂停画廊和 Agent 的提交，需等待完成或停止后再提交
   const batchRunning = Boolean(batchProgress)
+  const queueNextSubmission = appMode === 'gallery' && (galleryBusy || batchRunning)
   const hasMask = Boolean(maskDraft)
   const imageSpec = useMemo(() => resolveImageSpec(effectiveSettings, activeProfile, params, {
     inputImageCount: inputImages.length, inputImageUrls: appMode === 'gallery' ? getInputImageUrls(inputImages, imageSourceUrls) : undefined, hasMask, agent: appMode === 'agent', formatPolicy: 'draft',
@@ -213,16 +216,15 @@ export default function InputBar() {
   // 批量进行中始终在画廊显示入口，以便查看进度和停止
   const showBatch = appMode === 'gallery' && (settings.showBatchPrompt || batchRunning)
   const batchPromptCount = useMemo(() => batchEnabled ? splitBatchPrompts(prompt).length : 0, [batchEnabled, prompt])
-  const submitButtonAriaLabel = activeAgentIsRunning
+  const submitLabel = activeAgentIsRunning
     ? t('inputBar.stopGeneration')
-    : hasSubmitApiConfig
-    ? maskDraft ? t('inputBar.editWithMask') : batchEnabled ? t('inputBar.generateBatch', { batchPromptCount }) : t('inputBar.generateImage')
-    : t('inputBar.configureApiFirst')
+    : queueNextSubmission ? t('galleryQueue.addToQueue')
+    : maskDraft ? t('inputBar.editWithMask') : batchEnabled ? t('inputBar.generateBatch', { batchPromptCount }) : t('inputBar.generateImage')
+  const submitButtonAriaLabel = hasSubmitApiConfig || activeAgentIsRunning ? submitLabel : t('inputBar.configureApiFirst')
   const submitValidationError = unsupportedModelReason ?? imageSpec.error
   const submitDisabledReason = !hasSubmitApiConfig ? t('inputBar.openSettingsInTheUpperRightCorner')
     : submitValidationError != null ? translateMessage(submitValidationError) : (loadingImages ? t('inputBar.loadingReferenceImages')
-    : !batchRunning ? ''
-    : appMode === 'agent' ? t('inputBar.aGalleryBatchIsRunningWaitFor') : t('inputBar.aBatchIsRunningWaitForIt'))
+    : appMode === 'agent' && batchRunning ? t('inputBar.aGalleryBatchIsRunningWaitFor') : '')
   const canSubmit = Boolean(prompt.trim() && !activeAgentIsRunning && !submitDisabledReason)
   const submitTooltipText = activeAgentIsRunning ? t('inputBar.stopGeneration') : submitDisabledReason
   const submitDisabled = hasSubmitApiConfig && !activeAgentIsRunning && !canSubmit
@@ -240,7 +242,7 @@ export default function InputBar() {
     if (appMode === 'agent') {
       void submitAgentMessage()
     } else {
-      void submitTask()
+      void submitTask({ queue: true })
     }
   }, [appMode])
   const stopActiveAgentResponse = useCallback(() => {
@@ -462,11 +464,6 @@ export default function InputBar() {
                 <InputParamsPanel
                   spec={imageSpec}
                   activeProfile={activeProfile}
-                  modelGroups={visibleModelGroups}
-                  getModelUnsupportedReason={getModelUnsupportedReason}
-                  canSwitchProfile={canSwitchProfile}
-                  onModelChange={handleModelPick}
-                  onOpenSettings={openApiSettings}
                   autoSizeReason={autoSizeReason}
                   onOpenSizePicker={() => setShowSizePicker(true)}
                   showBatch={showBatch}
@@ -476,9 +473,22 @@ export default function InputBar() {
                 {isMobile && <div className="h-2" />}
               </div>
             </div>
-            <div className="flex items-center gap-2 sm:shrink-0">
+            <div className="relative flex min-w-0 items-center gap-2 max-sm:flex-wrap sm:shrink-0">
               {addImageButton}
-              <div className="relative flex-1 sm:flex-none" {...submitTooltip.handlers}>
+              {appMode === 'gallery' && <GalleryQueue />}
+              <div className="flex min-w-0 items-center gap-2 max-sm:flex-1 max-sm:basis-[min(100%,15rem)]">
+                <div className="min-w-0 flex-1 sm:max-w-60 sm:flex-none">
+                  <ModelPicker
+                    value={activeProfile.model}
+                    groups={visibleModelGroups}
+                    activeProfileId={activeProfile.id}
+                    canSwitchProfile={canSwitchProfile}
+                    getUnsupportedReason={getModelUnsupportedReason}
+                    onChange={handleModelPick}
+                    onOpenSettings={openApiSettings}
+                  />
+                </div>
+              <div className="relative shrink-0" {...submitTooltip.handlers}>
                 <ViewportTooltip {...submitTooltip.tooltipProps} className="w-max max-w-[calc(100vw-1rem)] break-words whitespace-normal">
                   {submitTooltipText}
                 </ViewportTooltip>
@@ -493,7 +503,7 @@ export default function InputBar() {
                   disabled={submitDisabled && !submitTooltipText}
                   aria-disabled={submitDisabled}
                   aria-label={submitButtonAriaLabel}
-                  className={`w-full flex items-center justify-center gap-2 py-2.5 sm:p-2.5 rounded-xl text-sm font-medium transition-all shadow-sm sm:hover:shadow ${
+                  className={`w-full flex items-center justify-center gap-2 px-3 py-2.5 sm:p-2.5 rounded-xl text-sm font-medium transition-all shadow-sm sm:hover:shadow ${
                     activeAgentIsRunning
                       ? 'btn-danger'
                       : !hasSubmitApiConfig
@@ -502,18 +512,19 @@ export default function InputBar() {
                       ? 'bg-gray-300 dark:bg-white/[0.04] text-white opacity-50 cursor-not-allowed'
                       : 'btn-primary'
                   }`}
-                >
-                  {activeAgentIsRunning ? (
-                    <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 24 24">
-                      <rect x="7" y="7" width="10" height="10" rx="1.5" />
-                    </svg>
-                  ) : (
-                    <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
-                    </svg>
-                  )}
-                  <span className="sm:hidden">{activeAgentIsRunning ? t('inputBar.stopGeneration') : maskDraft ? t('inputBar.editWithMask') : batchEnabled ? t('inputBar.generateBatch', { batchPromptCount }) : t('inputBar.generateImage')}</span>
-                </button>
+                  >
+                    {activeAgentIsRunning ? (
+                      <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 24 24">
+                        <rect x="7" y="7" width="10" height="10" rx="1.5" />
+                      </svg>
+                    ) : (
+                      <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                      </svg>
+                    )}
+                    <span className={hasSubmitApiConfig && queueNextSubmission ? '' : 'sm:hidden'}>{submitLabel}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>

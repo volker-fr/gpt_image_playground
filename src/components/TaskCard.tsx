@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { TaskRecord } from '../types'
 import { getGeneratedImageCount, getTaskLifecycle } from '../lib/taskState'
-import { useStore, retryTask } from '../store'
+import { useStore } from '../store'
 import { ensureImageThumbnailCached, subscribeImageThumbnail } from '../lib/imageCache'
 import { useNearViewport } from '../hooks/useNearViewport'
 import { useSwipeSelect } from '../hooks/useSwipeSelect'
@@ -14,6 +14,7 @@ import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
 import { getTaskPromptText } from '../lib/promptImageMentions'
 import { CheckIcon, CloseIcon, CodeIcon, EditIcon, ExclamationIcon, FavoriteIcon, HistoryIcon, ImageIcon, RefreshIcon, SparklesIcon, SpinnerIcon, TransparentBgIcon, TrashIcon } from './icons'
 import { TooltipButton } from './TooltipButton'
+import TaskRetryButton from './TaskRetryButton'
 import { t, useLanguage } from '../lib/i18n'
 
 interface Props {
@@ -433,13 +434,7 @@ export default function TaskCard({
               onTouchCancel={(e) => e.stopPropagation()}
             >
               {(phase === 'error' || (task.status === 'done' && settings.alwaysShowRetryButton)) && (
-                <TooltipButton
-                  tooltip={t('common.retryTask')}
-                  onClick={() => retryTask(task)}
-                  className="p-1.5 rounded-md hover:bg-tint-blue text-fg-faint hover:text-blue-500 transition"
-                >
-                  <RefreshIcon className="w-4 h-4" />
-                </TooltipButton>
+                <TaskRetryButton task={task} />
               )}
               {!privacyMode && (
                 <TooltipButton
