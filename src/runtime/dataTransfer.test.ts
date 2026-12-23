@@ -34,7 +34,8 @@ vi.mock('../lib/browserNotification', async (importOriginal) => ({
 
 import { clearAgentConversations, clearImages, clearTasks, commitTaskDeletion, deleteImage as deleteDbImage, getAllAgentConversations, getAllImageIds, getAllTasks, getImage, getStoredImageThumbnail, putAgentConversation, putImage, putImageThumbnail, putTask as putDbTask, updateAgentConversations } from '../lib/db'
 import { getFalQueuedImageResult } from '../providers/fal'
-import { clearData, deleteAgentConversation, deleteAgentRound, editAgentRoundMessage, exportData, getPersistedState, getTaskApiProfile, importData, initStore, setPresetImportedSettings, useStore } from '../store'
+import { callImageApi } from '../providers/registry'
+import { clearData, deleteAgentConversation, deleteAgentRound, editAgentRoundMessage, exportData, getPersistedState, getTaskApiProfile, importData, initStore, setPresetImportedSettings, submitTask, useStore } from '../store'
 import { agentConversation, deferred, imageA, imageB, importFile, resetStoreTestState, task } from '../test/storeTestHarness'
 
 it('emits localized stage labels throughout a multipart export', async () => {
@@ -1396,6 +1397,40 @@ describe('data import', () => {
 describe('启动图片维护', () => {
   beforeEach(async () => {
     await resetStoreTestState()
+  })
+
+  it.each([false, true])('启动读取历史期间提交的任务可以完成（历史包含任务 %s）', async (includesLiveTask) => {
+    const old = task({ id: 'old', status: 'running' })
+    await putDbTask(old)
+    const history = deferred<TaskRecord[]>()
+    const request = deferred<Awaited<ReturnType<typeof callImageApi>>>()
+    const readHistory = vi.spyOn(await import('../lib/db'), 'getAllTasks').mockReturnValueOnce(history.promise)
+    vi.mocked(callImageApi).mockReturnValueOnce(request.promise)
+    useStore.setState({
+      settings: normalizeSettings({ profiles: [createDefaultOpenAIProfile({ apiKey: 'mock' })] }),
+      prompt: '生成测试图片',
+    })
+
+    const loading = initStore()
+    const [id] = await submitTask()
+    const live = useStore.getState().tasks.find((item) => item.id === id)!
+    useStore.setState({ prompt: '下一张图的草稿', detailTaskId: id })
+    history.resolve(includesLiveTask ? [old, live] : [old])
+    await loading
+    request.resolve({ images: [imageA.dataUrl] })
+
+    try {
+      await vi.waitFor(() => expect(useStore.getState().tasks).toMatchObject([
+        { id, status: 'done', outputImages: [expect.any(String)] },
+        { id: old.id, status: 'error' },
+      ]))
+      const result = useStore.getState().tasks[0]
+      expect(await getAllTasks()).toContainEqual(result)
+      expect(await getImage(result.outputImages[0])).toMatchObject({ dataUrl: imageA.dataUrl })
+      expect(useStore.getState()).toMatchObject({ prompt: '下一张图的草稿', detailTaskId: id })
+    } finally {
+      readHistory.mockRestore()
+    }
   })
 
   it('清理独立缩略图及悬空逐图信息，保留任务和对话的所有有效引用', async () => {
